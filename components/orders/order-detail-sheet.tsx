@@ -2092,7 +2092,12 @@ window.onload = function () {
         >
 
           <InvoicePrint
-            order={order}
+            order={{
+              ...order,
+              // Luôn truyền ghi chú đang hiển thị trong ô nhập,
+              // kể cả khi người dùng vừa sửa và chưa reload dữ liệu.
+              stock_note: stockNote,
+            }}
             paperSize={printSize}
             language={printLanguage}
           />

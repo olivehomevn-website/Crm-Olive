@@ -119,6 +119,9 @@ export default function InvoicePrint({
   const customerEmail = order?.customer_email || order?.customerEmail || order?.email || customer?.email || ''
   const customerSource = order?.customer_source || order?.customerSource || customer?.customer_source || customer?.customerSource || '-'
   const customerNote = order?.customer_note || order?.customerNote || customer?.customer_note || customer?.customerNote || order?.note || ''
+  // Ghi chú tình trạng hàng được nhập tại OrderDetailSheet và lưu trong orders.stock_note.
+  // Giữ riêng với ghi chú khách hàng để cả hai nội dung đều có thể in trên hóa đơn.
+  const stockNote = order?.stock_note || order?.stockNote || ''
   const shippingProvider = order?.shipping_provider || order?.shippingProvider || order?.carrier || order?.shipping_carrier || '-'
   const rawShippingMethod =
     order?.shipping_method ||
@@ -316,7 +319,12 @@ export default function InvoicePrint({
           <div><span style={{ color: '#666' }}>{isEnglish ? 'Payment:' : 'Thanh toán:'}</span> <strong>{displayedPaymentMethod}</strong></div>
           <div><span style={{ color: '#666' }}>{isEnglish ? 'Amount paid:' : 'Đã thanh toán:'}</span> <strong>{money(paidAmount)}</strong></div>
           <div style={{ gridColumn: '1 / -1', lineHeight: 1.2 }}><span style={{ color: '#666' }}>{isEnglish ? 'Customer address:' : 'Địa chỉ khách hàng:'}</span> <strong>{customerAddress}</strong></div>
-          <div style={{ gridColumn: '1 / -1', lineHeight: 1.2 }}><span style={{ color: '#666' }}>{isEnglish ? 'Note:' : 'Note:'}</span> {customerNote || '-'}</div>
+          <div style={{ gridColumn: '1 / -1', lineHeight: 1.2, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><span style={{ color: '#666' }}>{isEnglish ? 'Customer note:' : 'Ghi chú khách hàng:'}</span> {customerNote || '-'}</div>
+          {stockNote ? (
+            <div style={{ gridColumn: '1 / -1', lineHeight: 1.2, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+              <span style={{ color: '#666' }}>{isEnglish ? 'Order note:' : 'Ghi chú đơn hàng:'}</span> {stockNote}
+            </div>
+          ) : null}
         </div>
       </div>
 

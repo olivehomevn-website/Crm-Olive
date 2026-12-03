@@ -1014,7 +1014,7 @@ const unpaidRevenue =
                       {/* Status */}
                       <div className="mt-2.5">
                         <Select
-                          value={o.status}
+                          value={displayStatus}
                           onValueChange={async (value) => {
                             if (
                               value === 'cancelled' &&
@@ -1056,7 +1056,11 @@ const unpaidRevenue =
 
                             await supabase
                               .from('orders')
-                              .update({ status: value })
+                              .update(
+                                value === 'waiting_stock'
+                                  ? { fulfillment_status: 'waiting_stock' }
+                                  : { status: value, fulfillment_status: null }
+                              )
                               .eq('id', o.id)
 
                             loadOrders()
@@ -1091,6 +1095,12 @@ const unpaidRevenue =
                               <span className="flex items-center gap-2 text-sky-300">
                                 <span className="size-1.5 rounded-full bg-sky-400" />
                                 Đang xử lý
+                              </span>
+                            </SelectItem>
+                            <SelectItem value="waiting_stock">
+                              <span className="flex items-center gap-2 text-orange-300">
+                                <span className="size-1.5 rounded-full bg-orange-400" />
+                                Nợ hàng
                               </span>
                             </SelectItem>
                             <SelectItem value="shipping">
@@ -1276,7 +1286,7 @@ const unpaidRevenue =
                         >
                           <div className="flex justify-center">
                           <Select
-                            value={o.status}
+                            value={displayStatus}
                             onValueChange={async (value) => {
                               if (
                                 value === 'cancelled' &&
@@ -1320,9 +1330,11 @@ const unpaidRevenue =
 
                               await supabase
                                 .from('orders')
-                                .update({
-                                  status: value,
-                                })
+                                .update(
+                                  value === 'waiting_stock'
+                                    ? { fulfillment_status: 'waiting_stock' }
+                                    : { status: value, fulfillment_status: null }
+                                )
                                 .eq('id', o.id)
 
                               loadOrders()
@@ -1356,6 +1368,9 @@ const unpaidRevenue =
                               </SelectItem>
                               <SelectItem value="processing">
                                 🔵 Đang xử lý
+                              </SelectItem>
+                              <SelectItem value="waiting_stock">
+                                🟠 Nợ hàng
                               </SelectItem>
                               <SelectItem value="shipping">
                                 🟣 Đang giao
