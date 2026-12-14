@@ -162,7 +162,7 @@ export function LowStockWidget({
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <PackageX className="size-4 text-warning" />
-          📦 Cần nhập hàng
+          Cần nhập hàng
         </CardTitle>
 
         <CardDescription>
@@ -207,7 +207,7 @@ export function LowStockWidget({
 
             <span>
 
-              📦 {p.stock} còn
+              {p.stock} còn
 
             </span>
 

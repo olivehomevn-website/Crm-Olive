@@ -28,6 +28,9 @@ import {
   StickyNote,
   Save,
   CircleDollarSign,
+  Copy,
+  ArrowLeft,
+  X,
 } from 'lucide-react'
 
 import {
@@ -655,16 +658,23 @@ window.onload = function () {
     >
 
       <SheetContent
+        data-order-detail-root="true"
+        onClick={(event) => event.stopPropagation()}
         className="
           !w-full
-          sm:!w-[440px]
-          sm:!max-w-[440px]
+          !max-w-full
+          sm:!w-[480px]
+          sm:!max-w-[480px]
+          h-[100dvh]
+          max-h-[100dvh]
           p-0
           overflow-hidden
           border-l
-          border-slate-800
-          bg-[#07111d]
+          border-[#233445]
+          bg-[#08131f]
+          text-white
           shadow-2xl
+          [&>button.absolute.right-4.top-4]:hidden
         "
       >
 
@@ -675,53 +685,60 @@ window.onload = function () {
 
         <SheetHeader
           className="
+            sticky
+            top-0
+            z-20
             border-b
-            border-slate-800
+            border-[#233445]
             bg-[#08131f]
             px-4
-            py-4
+            py-3
           "
         >
 
-          <div
-            className="
-              flex
-              items-center
-              justify-between
-              gap-2
-            "
-          >
+          <div className="flex items-center gap-2">
 
-            <div>
+            <button
+              type="button"
+              aria-label="Quay lại danh sách đơn hàng"
+              onClick={() => onOpenChange(false)}
+              className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl text-slate-200 transition-colors hover:bg-[#172838] active:bg-[#233445]"
+            >
+              <ArrowLeft className="size-5" />
+            </button>
 
-              <SheetTitle
-                className="
-                  text-blue-500
-                  text-2xl
-                "
-              >
+            <div className="min-w-0 flex-1">
+              <SheetTitle className="text-lg font-bold tracking-tight text-white">
                 THÔNG TIN ĐƠN HÀNG
               </SheetTitle>
 
-              <div
-                className="
-                  mt-1
-                  flex
-                  items-center
-                  gap-2
-                "
-              >
-                <FileText className="size-3.5 text-slate-500" />
-                <SheetDescription className="text-xs text-slate-500">
-                  Tạo lúc{' '}
-                  {formatDateTime(
-                    order.created_at
-                  )}
-                </SheetDescription>
+              <div className="mt-1 flex min-w-0 items-center gap-1.5">
+                <span className="truncate text-xs text-slate-400">
+                  Mã đơn: {order.order_code}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Sao chép mã đơn"
+                  onClick={() => navigator.clipboard?.writeText(String(order.order_code || ''))}
+                  className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-slate-300 hover:bg-slate-800"
+                >
+                  <Copy className="size-4" />
+                </button>
               </div>
 
+              <SheetDescription className="sr-only">
+                Tạo lúc {formatDateTime(order.created_at)}
+              </SheetDescription>
             </div>
 
+            <button
+              type="button"
+              aria-label="Đóng chi tiết đơn hàng"
+              onClick={() => onOpenChange(false)}
+              className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl text-slate-300 transition-colors hover:bg-[#172838] active:bg-[#233445]"
+            >
+              <X className="size-5" />
+            </button>
           </div>
 
         </SheetHeader>
@@ -734,7 +751,8 @@ window.onload = function () {
         <div
           className="
             flex
-            h-[calc(100vh-90px)]
+            h-[calc(100dvh-76px)]
+            min-h-0
             flex-col
           "
         >
@@ -745,10 +763,504 @@ window.onload = function () {
               overflow-y-auto
               bg-[#07111d]
               p-3
+              pb-5
               text-sm
               custom-scroll
             "
           >
+
+
+            {/* =====================================
+                STOCK DEBT / ETA
+            ===================================== */}
+
+            <div
+              className="
+                mt-3
+                rounded-xl
+                border
+                border-[#233445]
+                bg-[#101e2b]
+                p-3
+              "
+            >
+
+              <div
+                className="
+                  mb-3
+                  flex
+                  items-center
+                  gap-2
+                "
+              >
+
+                <div
+                  className="
+                    flex
+                    size-7
+                    items-center
+                    justify-center
+                    rounded-lg
+                    bg-orange-500/10
+                    text-cyan-300
+                  "
+                >
+                  <CalendarDays className="size-4" />
+                </div>
+
+                <div>
+
+                  <div
+                    className="
+                      text-xs
+                      font-semibold
+                      uppercase
+                      tracking-wider
+                      text-slate-400
+                    "
+                  >
+                    Tình trạng hàng
+                  </div>
+
+                  <div
+                    className="
+                      text-xs
+                      text-slate-600
+                    "
+                  >
+                    Theo dõi hàng đang thiếu
+                  </div>
+
+                </div>
+
+              </div>
+
+
+              {/* ETA */}
+
+              <div>
+
+                <label
+                  className="
+                    mb-1.5
+                    block
+                    text-xs
+                    text-slate-400
+                  "
+                >
+                  Dự kiến hàng về
+                </label>
+
+                <div className="relative">
+
+                  <input
+                    type="date"
+                    value={expectedStockDate}
+                    onChange={(e) =>
+                      setExpectedStockDate(
+                        e.target.value
+                      )
+                    }
+                    className="
+                      h-11
+                      w-full
+                      rounded-lg
+                      border
+                      border-slate-700
+                      bg-slate-900
+                      px-3
+                      text-sm
+                      text-white
+                      outline-none
+                      transition
+                      focus:border-cyan-400
+                    "
+                  />
+
+                </div>
+
+                {expectedStockDate && (
+
+                  <div
+                    className="
+                      mt-1.5
+                      text-xs
+                      text-cyan-300
+                    "
+                  >
+                    {(() => {
+
+                      const today =
+                        new Date()
+
+                      today.setHours(
+                        0, 0, 0, 0
+                      )
+
+                      const eta =
+                        new Date(
+                          `${expectedStockDate}T00:00:00`
+                        )
+
+                      const diff =
+                        Math.ceil(
+                          (
+                            eta.getTime() -
+                            today.getTime()
+                          ) /
+                          86400000
+                        )
+
+                      if (diff > 1) {
+                        return `Còn ${diff} ngày`
+                      }
+
+                      if (diff === 1) {
+                        return 'Còn 1 ngày'
+                      }
+
+                      if (diff === 0) {
+                        return 'Hàng dự kiến về hôm nay'
+                      }
+
+                      return `Trễ ${Math.abs(diff)} ngày`
+                    })()}
+                  </div>
+
+                )}
+
+              </div>
+
+
+              {/* CUSTOMER NOTIFIED */}
+
+              <button
+                type="button"
+                onClick={() =>
+                  setCustomerNotified(
+                    !customerNotified
+                  )
+                }
+                className="
+                  mt-3
+                  flex
+                  w-full
+                  items-center
+                  justify-between
+                  rounded-lg
+                  border
+                  border-slate-800
+                  bg-slate-900/60
+                  px-3
+                  py-2.5
+                  text-left
+                  transition
+                  hover:border-slate-700
+                "
+              >
+
+                <div>
+
+                 
+                  <div
+                    className={`
+                      mt-0.5
+                      text-sm
+                      font-medium
+                      ${
+                        customerNotified
+                          ? 'text-[#00D68F]'
+                          : 'text-slate-500'
+                      }
+                    `}
+                  >
+                    {customerNotified
+                      ? 'Đã thông báo'
+                      : 'Chưa thông báo'}
+                  </div>
+
+                </div>
+
+                <CheckCircle2
+                  className={`
+                    size-5
+                    ${
+                      customerNotified
+                        ? 'text-[#00D68F]'
+                        : 'text-slate-700'
+                    }
+                  `}
+                />
+
+              </button>
+
+
+              {/* NOTE */}
+
+              <div className="mt-3">
+
+                <label
+                  className="
+                    mb-1.5
+                    block
+                    text-xs
+                    text-slate-400
+                  "
+                >
+                  Ghi chú
+                </label>
+
+                <textarea
+                  value={stockNote}
+                  onChange={(e) =>
+                    setStockNote(
+                      e.target.value
+                    )
+                  }
+                  rows={3}
+                  placeholder="Ví dụ: Hàng đang chờ nhà cung cấp, khách đồng ý chờ..."
+                  className="
+                    w-full
+                    resize-none
+                    rounded-lg
+                    border
+                    border-slate-700
+                    bg-slate-900
+                    px-3
+                    py-2.5
+                    text-sm
+                    text-white
+                    outline-none
+                    placeholder:text-slate-600
+                    focus:border-cyan-400
+                  "
+                />
+
+              </div>
+
+
+              {/* SAVE */}
+
+              <div
+                className="
+                  mt-3
+                  flex
+                  items-center
+                  justify-between
+                  gap-2
+                "
+              >
+
+                <span
+                  className="
+                    text-xs
+                    text-slate-600
+                  "
+                >
+                  {stockSaved
+                    ? 'Đã lưu cập nhật'
+                    : 'Cập nhật khi có thông tin mới'}
+                </span>
+
+                <Button
+                  type="button"
+                  onClick={
+                    handleSaveStockInfo
+                  }
+                  disabled={
+                    savingStockInfo
+                  }
+                  className="
+                    h-11
+                    rounded-lg
+                    bg-[#00D9F5]
+                    px-4
+                    text-sm
+                    font-semibold
+                    text-[#08131f]
+                    hover:bg-cyan-300
+                  "
+                >
+                  {savingStockInfo ? (
+                    'Đang lưu...'
+                  ) : (
+                    <>
+                      <Save className="mr-1.5 size-3.5" />
+                      Lưu cập nhật
+                    </>
+                  )}
+                </Button>
+
+              </div>
+
+            </div>
+
+
+            {/* =====================================
+                ORDER ITEMS
+            ===================================== */}
+
+            <div className="mt-4">
+
+              <div
+                className="
+                  mb-2
+                  flex
+                  items-center
+                  gap-2
+                  px-1
+                "
+              >
+                <Package className="size-4 text-slate-500" />
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Sản phẩm
+                </span>
+                <span className="text-[11px] text-slate-600">
+                  {(order.order_items || []).length} sản phẩm
+                </span>
+              </div>
+
+              <div className="overflow-hidden rounded-xl border border-[#233445] bg-[#101e2b]">
+
+                {(order.order_items || []).map(
+                (item: any) => (
+
+                  <div
+                    key={item.id}
+                    className="
+                      grid
+                      grid-cols-[minmax(0,1fr)_auto]
+                      items-center
+                      gap-3
+                      border-b
+                      border-[#233445]
+                      px-3
+                      py-3
+                      last:border-b-0
+                    "
+                  >
+
+                    <div className="min-w-0">
+
+                      <div
+                        className="
+                          line-clamp-2
+                          break-words
+                          text-sm
+                          font-semibold
+                          leading-5
+                          text-slate-100
+                        "
+                      >
+                        {item.product_name ||
+                          'Sản phẩm'}
+                      </div>
+
+
+                      <div
+                        className="
+                          text-xs
+                          text-muted-foreground
+                        "
+                      >
+                        SL: {item.quantity}
+                      </div>
+
+
+                      {item.sku && (
+
+                        <div
+                          className="
+                            text-xs
+                            text-slate-400
+                          "
+                        >
+                          SKU: {item.sku}
+                        </div>
+
+                      )}
+
+
+                      {item.color && (
+
+                        <div
+                          className="
+                            text-xs
+                            text-slate-400
+                          "
+                        >
+                          Màu: {item.color}
+                        </div>
+
+                      )}
+
+                    </div>
+
+
+                    <div
+                      className="
+                        whitespace-nowrap
+                        text-right
+                        text-sm
+                        font-semibold
+                        text-white
+                      "
+                    >
+                      {Number(
+                        item.subtotal || 0
+                      ).toLocaleString(
+                        'vi-VN'
+                      )}
+                      đ
+                    </div>
+
+                  </div>
+
+                )
+              )}
+
+              </div>
+
+            </div>
+
+
+            {/* =====================================
+                TOTAL
+            ===================================== */}
+
+            <div
+              className="
+                mt-2
+                flex
+                items-center
+                justify-between
+                rounded-xl
+                border
+                border-[#233445]
+                bg-[#101e2b]
+                px-3
+                py-3
+              "
+            >
+              <span className="text-xs font-medium uppercase tracking-wider text-slate-500">
+                Tổng đơn
+              </span>
+
+              <div
+                className="
+                  text-lg
+                  font-bold
+                  tracking-tight
+                  text-white
+                "
+              >
+                {totalAmount.toLocaleString(
+                  'vi-VN'
+                )}
+                đ
+              </div>
+
+            </div>
 
 
             {/* =====================================
@@ -776,8 +1288,8 @@ window.onload = function () {
                 mb-3
                 rounded-xl
                 border
-                border-slate-800
-                bg-[#0b1724]
+                border-[#233445]
+                bg-[#101e2b]
                 p-3
               "
             >
@@ -803,7 +1315,7 @@ window.onload = function () {
                     text-lg
                     font-bold
                     tracking-tight
-                    text-emerald-400
+                    text-[#00D68F]
                   "
                 >
                   {paidAmount.toLocaleString(
@@ -835,7 +1347,7 @@ window.onload = function () {
                     text-lg
                     font-bold
                     tracking-tight
-                    text-rose-400
+                    text-[#FF667A]
                   "
                 >
                   {remainingAmount.toLocaleString(
@@ -858,8 +1370,8 @@ window.onload = function () {
                 mt-3
                 rounded-xl
                 border
-                border-slate-800
-                bg-[#0b1724]
+                border-[#233445]
+                bg-[#101e2b]
                 p-3
               "
             >
@@ -956,8 +1468,8 @@ window.onload = function () {
                 mt-3
                 rounded-xl
                 border
-                border-slate-800
-                bg-[#0b1724]
+                border-[#233445]
+                bg-[#101e2b]
                 p-3
               "
             >
@@ -1059,491 +1571,6 @@ window.onload = function () {
             </div>
 
 
-            {/* =====================================
-                STOCK DEBT / ETA
-            ===================================== */}
-
-            <div
-              className="
-                mt-3
-                rounded-xl
-                border
-                border-orange-500/15
-                bg-gradient-to-b
-                from-orange-500/[0.06]
-                to-[#0b1724]
-                p-3
-              "
-            >
-
-              <div
-                className="
-                  mb-3
-                  flex
-                  items-center
-                  gap-2
-                "
-              >
-
-                <div
-                  className="
-                    flex
-                    size-7
-                    items-center
-                    justify-center
-                    rounded-lg
-                    bg-orange-500/10
-                    text-orange-300
-                  "
-                >
-                  <CalendarDays className="size-4" />
-                </div>
-
-                <div>
-
-                  <div
-                    className="
-                      text-xs
-                      font-semibold
-                      uppercase
-                      tracking-wider
-                      text-slate-400
-                    "
-                  >
-                    Tình trạng hàng
-                  </div>
-
-                  <div
-                    className="
-                      text-xs
-                      text-slate-600
-                    "
-                  >
-                    Theo dõi hàng đang thiếu
-                  </div>
-
-                </div>
-
-              </div>
-
-
-              {/* ETA */}
-
-              <div>
-
-                <label
-                  className="
-                    mb-1.5
-                    block
-                    text-xs
-                    text-slate-400
-                  "
-                >
-                  Dự kiến hàng về
-                </label>
-
-                <div className="relative">
-
-                  <input
-                    type="date"
-                    value={expectedStockDate}
-                    onChange={(e) =>
-                      setExpectedStockDate(
-                        e.target.value
-                      )
-                    }
-                    className="
-                      h-10
-                      w-full
-                      rounded-lg
-                      border
-                      border-slate-700
-                      bg-slate-900
-                      px-3
-                      text-sm
-                      text-white
-                      outline-none
-                      transition
-                      focus:border-orange-400
-                    "
-                  />
-
-                </div>
-
-                {expectedStockDate && (
-
-                  <div
-                    className="
-                      mt-1.5
-                      text-xs
-                      text-orange-300
-                    "
-                  >
-                    {(() => {
-
-                      const today =
-                        new Date()
-
-                      today.setHours(
-                        0, 0, 0, 0
-                      )
-
-                      const eta =
-                        new Date(
-                          `${expectedStockDate}T00:00:00`
-                        )
-
-                      const diff =
-                        Math.ceil(
-                          (
-                            eta.getTime() -
-                            today.getTime()
-                          ) /
-                          86400000
-                        )
-
-                      if (diff > 1) {
-                        return `Còn ${diff} ngày`
-                      }
-
-                      if (diff === 1) {
-                        return 'Còn 1 ngày'
-                      }
-
-                      if (diff === 0) {
-                        return 'Hàng dự kiến về hôm nay'
-                      }
-
-                      return `Trễ ${Math.abs(diff)} ngày`
-                    })()}
-                  </div>
-
-                )}
-
-              </div>
-
-
-              {/* CUSTOMER NOTIFIED */}
-
-              <button
-                type="button"
-                onClick={() =>
-                  setCustomerNotified(
-                    !customerNotified
-                  )
-                }
-                className="
-                  mt-3
-                  flex
-                  w-full
-                  items-center
-                  justify-between
-                  rounded-lg
-                  border
-                  border-slate-800
-                  bg-slate-900/60
-                  px-3
-                  py-2.5
-                  text-left
-                  transition
-                  hover:border-slate-700
-                "
-              >
-
-                <div>
-
-                 
-                  <div
-                    className={`
-                      mt-0.5
-                      text-sm
-                      font-medium
-                      ${
-                        customerNotified
-                          ? 'text-emerald-400'
-                          : 'text-slate-500'
-                      }
-                    `}
-                  >
-                    {customerNotified
-                      ? 'Đã thông báo'
-                      : 'Chưa thông báo'}
-                  </div>
-
-                </div>
-
-                <CheckCircle2
-                  className={`
-                    size-5
-                    ${
-                      customerNotified
-                        ? 'text-emerald-400'
-                        : 'text-slate-700'
-                    }
-                  `}
-                />
-
-              </button>
-
-
-              {/* NOTE */}
-
-              <div className="mt-3">
-
-                <label
-                  className="
-                    mb-1.5
-                    block
-                    text-xs
-                    text-slate-400
-                  "
-                >
-                  Ghi chú
-                </label>
-
-                <textarea
-                  value={stockNote}
-                  onChange={(e) =>
-                    setStockNote(
-                      e.target.value
-                    )
-                  }
-                  rows={3}
-                  placeholder="Ví dụ: Hàng đang chờ nhà cung cấp, khách đồng ý chờ..."
-                  className="
-                    w-full
-                    resize-none
-                    rounded-lg
-                    border
-                    border-slate-700
-                    bg-slate-900
-                    px-3
-                    py-2.5
-                    text-sm
-                    text-white
-                    outline-none
-                    placeholder:text-slate-600
-                    focus:border-orange-400
-                  "
-                />
-
-              </div>
-
-
-              {/* SAVE */}
-
-              <div
-                className="
-                  mt-3
-                  flex
-                  items-center
-                  justify-between
-                  gap-2
-                "
-              >
-
-                <span
-                  className="
-                    text-xs
-                    text-slate-600
-                  "
-                >
-                  {stockSaved
-                    ? 'Đã lưu cập nhật'
-                    : 'Cập nhật khi có thông tin mới'}
-                </span>
-
-                <Button
-                  type="button"
-                  onClick={
-                    handleSaveStockInfo
-                  }
-                  disabled={
-                    savingStockInfo
-                  }
-                  className="
-                    h-9
-                    bg-orange-500
-                    px-4
-                    text-xs
-                    text-white
-                    hover:bg-orange-600
-                  "
-                >
-                  {savingStockInfo ? (
-                    'Đang lưu...'
-                  ) : (
-                    <>
-                      <Save className="mr-1.5 size-3.5" />
-                      Lưu cập nhật
-                    </>
-                  )}
-                </Button>
-
-              </div>
-
-            </div>
-
-
-            {/* =====================================
-                ORDER ITEMS
-            ===================================== */}
-
-            <div className="mt-4">
-
-              <div
-                className="
-                  mb-2
-                  flex
-                  items-center
-                  gap-2
-                  px-1
-                "
-              >
-                <Package className="size-4 text-slate-500" />
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  Sản phẩm
-                </span>
-                <span className="text-[11px] text-slate-600">
-                  {(order.order_items || []).length} sản phẩm
-                </span>
-              </div>
-
-              <div className="overflow-hidden rounded-xl border border-slate-800 bg-[#0b1724]">
-
-                {(order.order_items || []).map(
-                (item: any) => (
-
-                  <div
-                    key={item.id}
-                    className="
-                      flex
-                      justify-between
-                      gap-3
-                      border-b
-                      border-slate-800
-                      px-3
-                      py-3
-                      last:border-b-0
-                    "
-                  >
-
-                    <div>
-
-                      <div
-                        className="
-                          font-medium
-                          leading-5
-                          text-slate-100
-                        "
-                      >
-                        {item.product_name ||
-                          'Sản phẩm'}
-                      </div>
-
-
-                      <div
-                        className="
-                          text-xs
-                          text-muted-foreground
-                        "
-                      >
-                        SL: {item.quantity}
-                      </div>
-
-
-                      {item.sku && (
-
-                        <div
-                          className="
-                            text-xs
-                            text-slate-400
-                          "
-                        >
-                          SKU: {item.sku}
-                        </div>
-
-                      )}
-
-
-                      {item.color && (
-
-                        <div
-                          className="
-                            text-xs
-                            text-slate-400
-                          "
-                        >
-                          Màu: {item.color}
-                        </div>
-
-                      )}
-
-                    </div>
-
-
-                    <div
-                      className="
-                        whitespace-nowrap
-                      "
-                    >
-                      {Number(
-                        item.subtotal || 0
-                      ).toLocaleString(
-                        'vi-VN'
-                      )}
-                      đ
-                    </div>
-
-                  </div>
-
-                )
-              )}
-
-              </div>
-
-            </div>
-
-
-            {/* =====================================
-                TOTAL
-            ===================================== */}
-
-            <div
-              className="
-                mt-2
-                flex
-                items-center
-                justify-between
-                rounded-xl
-                border
-                border-slate-800
-                bg-[#0b1724]
-                px-3
-                py-3
-              "
-            >
-              <span className="text-xs font-medium uppercase tracking-wider text-slate-500">
-                Tổng đơn
-              </span>
-
-              <div
-                className="
-                  text-lg
-                  font-bold
-                  tracking-tight
-                  text-white
-                "
-              >
-                {totalAmount.toLocaleString(
-                  'vi-VN'
-                )}
-                đ
-              </div>
-
-            </div>
-
-
           </div>
 
 
@@ -1556,13 +1583,13 @@ window.onload = function () {
               mt-auto
               border-t
               border-slate-800
-              bg-[#06101b]/98
+              bg-[#08131f]/98
               p-3
-              shadow-[0_-18px_40px_rgba(2,6,23,0.48)]
+              pb-[max(12px,env(safe-area-inset-bottom))]
             "
           >
 
-            <div className="grid gap-2.5">
+            <div className="grid grid-cols-2 gap-2">
 
               {/* PRINT */}
 
@@ -1572,7 +1599,7 @@ window.onload = function () {
                   setShowPrintSettings(true)
                 }
                 className="
-                  h-10
+                  h-12
                   w-full
                   rounded-xl
                   border-slate-700
@@ -1602,14 +1629,12 @@ window.onload = function () {
 
               <div
                 className="
-                  rounded-2xl
+                  col-span-2
+                  rounded-xl
                   border
-                  border-cyan-400/25
-                  bg-gradient-to-b
-                  from-cyan-500/[0.08]
-                  to-cyan-500/[0.02]
-                  p-3
-                  shadow-[0_8px_30px_rgba(6,182,212,0.08)]
+                  border-[#233445]
+                  bg-[#101e2b]
+                  p-2
                 "
               >
 
@@ -1651,8 +1676,8 @@ window.onload = function () {
                       flex-1
                       rounded-xl
                       border
-                      border-cyan-500/25
-                      bg-slate-950
+                      border-[#34495b]
+                      bg-[#142635]
                       px-3.5
                       text-base
                       font-semibold
@@ -1675,17 +1700,12 @@ window.onload = function () {
                       h-12
                       min-w-[112px]
                       rounded-xl
-                      bg-cyan-500
-                      px-5
+                      bg-[#00D9F5]
+                      px-4
                       text-sm
                       font-semibold
-                      text-white
-                      shadow-[0_8px_24px_rgba(6,182,212,0.22)]
-                      transition-all
-                      hover:-translate-y-0.5
-                      hover:bg-cyan-400
-                      hover:shadow-[0_10px_28px_rgba(6,182,212,0.30)]
-                      active:translate-y-0
+                      text-[#08131f]
+                      hover:bg-cyan-300
                     "
                   >
                     Thu tiền

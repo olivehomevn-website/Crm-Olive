@@ -6,9 +6,16 @@ import {
   getRecentOrders,
   getLowStockProducts,
   getOrderStatusSummary,
+  getSalesBreakdown,
 } from '@/lib/services/dashboard.service'
 
+import { DashboardMobileMenu } from '@/components/dashboard/dashboard-mobile-menu'
+
 import { DateFilter } from '@/components/dashboard/date-filter'
+import {
+  PlatformSalesChart,
+  CitySalesChart,
+} from '@/src/components/dashboard/sales-breakdown-charts'
 
 import { OrderStatusWidget } from "@/components/dashboard/order-status-widget"
 
@@ -70,7 +77,7 @@ export default async function DashboardPage({
 }) {
   const params = await searchParams
 
-  const range = params.range ?? '30d'
+  const range = params.range ?? '7d'
 
   const customFrom = params.from
 
@@ -92,6 +99,7 @@ const [
   recentOrders,
   lowStock,
   orderStatus,
+  salesBreakdown,
 ] = await Promise.all([
   getDashboardKPIs(
     range,
@@ -130,6 +138,12 @@ const [
     customFrom,
     customTo
   ),
+
+  getSalesBreakdown(
+    range,
+    customFrom,
+    customTo
+  ),
 ])
 
 
@@ -142,21 +156,21 @@ const [
 
 <div className="mb-8 flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
 
-<div>
 
-<h1 className="text-3xl font-bold tracking-tight">
+<div className="min-w-0">
+  <div className="flex items-center gap-2">
+    <DashboardMobileMenu />
 
-Dashboard
+    <h1 className="text-3xl font-bold tracking-tight">
+      Dashboard
+    </h1>
+  </div>
 
-</h1>
-
-<p className="mt-2 text-sm text-muted-foreground">
-
-Theo dõi tình hình kinh doanh theo thời gian thực
-
-</p>
-
+  <p className="mt-2 text-sm text-muted-foreground">
+    Theo dõi tình hình kinh doanh theo thời gian thực
+  </p>
 </div>
+
 
 <div className="flex gap-3">
 
@@ -293,6 +307,23 @@ icon={Users}
 
 </div>
 
+{/* ================= SALES BREAKDOWN ================= */}
+
+<div className="mt-8 grid grid-cols-12 items-stretch gap-5">
+  <FadeIn
+    delay={0.15}
+    className="col-span-12 xl:col-span-6"
+  >
+    <PlatformSalesChart data={salesBreakdown.platforms} />
+  </FadeIn>
+
+  <FadeIn
+    delay={0.2}
+    className="col-span-12 xl:col-span-6"
+  >
+    <CitySalesChart data={salesBreakdown.cities} />
+  </FadeIn>
+</div>
 {/* ================= ORDERS ================= */}
 
 

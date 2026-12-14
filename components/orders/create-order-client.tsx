@@ -24,6 +24,7 @@ import {
   ChevronDown,
 } from 'lucide-react'
 import { PageShell, PageHeading } from '@/components/page-shell'
+import { SidebarTrigger } from '@/components/ui/sidebar'
 import {
   Card,
   CardContent,
@@ -62,6 +63,8 @@ interface CartLine {
   product: any
   quantity: number
   price: number
+  itemDiscountType: 'amount' | 'percent'
+  itemDiscountValue: number | string
 }
 
 type CreateOrderClientProps = {
@@ -174,7 +177,11 @@ const [customerAddress, setCustomerAddress] =
   const [provinceOpen, setProvinceOpen] = useState(false)
   const [provinceSearch, setProvinceSearch] = useState('')
   const [selectedDistrict, setSelectedDistrict] = useState('')
+  const [districtOpen, setDistrictOpen] = useState(false)
+  const [districtSearch, setDistrictSearch] = useState('')
   const [selectedWard, setSelectedWard] = useState('')
+  const [wardOpen, setWardOpen] = useState(false)
+  const [wardSearch, setWardSearch] = useState('')
   const [streetAddress, setStreetAddress] = useState('')
   const [addressLoading, setAddressLoading] = useState(false)
 
@@ -187,7 +194,7 @@ const [discountValue, setDiscountValue] = useState(0)
  // Mã khách hàng mới được tạo khi lưu đơn hàng.
 
 const [shippingFee, setShippingFee] =
-  useState(35000)
+  useState(0)
 
   
 
@@ -197,7 +204,7 @@ const [shippingFee, setShippingFee] =
       try {
         setAddressLoading(true)
         const res = await fetch(
-          'https://provinces.open-api.vn/api/?depth=1'
+          'https://provinces.open-api.vn/api/v1/?depth=1'
         )
         if (!res.ok) throw new Error('Không thể tải tỉnh/thành phố')
         setProvinces((await res.json()) || [])
@@ -225,13 +232,16 @@ const [shippingFee, setShippingFee] =
       try {
         setAddressLoading(true)
         const res = await fetch(
-          `https://provinces.open-api.vn/api/p/${selectedProvince}?depth=2`
+          `https://provinces.open-api.vn/api/v1/p/${selectedProvince}?depth=2`
         )
         if (!res.ok) throw new Error('Không thể tải quận/huyện')
         const data = await res.json()
-        setDistricts(data?.districts || [])
+        const nextDistricts = data?.districts || []
+        setDistricts(nextDistricts)
         setWards([])
-        setSelectedDistrict('')
+        setSelectedDistrict((current) =>
+          nextDistricts.some((item: any) => String(item.code) === String(current)) ? current : ''
+        )
         setSelectedWard('')
       } catch (error) {
         console.error('LOAD DISTRICTS ERROR', error)
@@ -255,12 +265,15 @@ const [shippingFee, setShippingFee] =
       try {
         setAddressLoading(true)
         const res = await fetch(
-          `https://provinces.open-api.vn/api/d/${selectedDistrict}?depth=2`
+          `https://provinces.open-api.vn/api/v1/d/${selectedDistrict}?depth=2`
         )
         if (!res.ok) throw new Error('Không thể tải phường/xã')
         const data = await res.json()
-        setWards(data?.wards || [])
-        setSelectedWard('')
+        const nextWards = data?.wards || []
+        setWards(nextWards)
+        setSelectedWard((current) =>
+          nextWards.some((item: any) => String(item.code) === String(current)) ? current : ''
+        )
       } catch (error) {
         console.error('LOAD WARDS ERROR', error)
         toast.error('Không tải được danh sách phường/xã')
@@ -339,17 +352,92 @@ const [shippingFee, setShippingFee] =
 })
 
 
-const filteredProvinces = provinces.filter((province) =>
-  province.name
-    ?.toLowerCase()
+// Ưu tiên 5 thành phố trực thuộc Trung ương lên đầu danh sách.
+// Giữ nguyên mã tỉnh từ API để việc tải quận/huyện/phường/xã không bị ảnh hưởng.
+const PRIORITY_CITY_NAMES = [
+  'Hồ Chí Minh',
+  'Hà Nội',
+  'Đà Nẵng',
+  'Hải Phòng',
+  'Cần Thơ',
+]
+
+const getProvinceDisplayName = (name: string) =>
+  String(name || '').replace(/^Thành phố\s+/i, 'TP ')
+
+const sortedProvinces = [...provinces].sort((a, b) => {
+  const getPriority = (name: string) => {
+    const normalized = String(name || '').replace(/^Thành phố\s+/i, '').trim()
+    const index = PRIORITY_CITY_NAMES.findIndex(
+      (city) => city.toLocaleLowerCase('vi') === normalized.toLocaleLowerCase('vi')
+    )
+    return index === -1 ? PRIORITY_CITY_NAMES.length : index
+  }
+
+  const priorityA = getPriority(a.name)
+  const priorityB = getPriority(b.name)
+  if (priorityA !== priorityB) return priorityA - priorityB
+  return String(a.name || '').localeCompare(String(b.name || ''), 'vi')
+})
+
+
+// Ưu tiên khu vực đô thị trước trong các dropdown cấp quận/huyện và phường/xã.
+// Mã code gốc của API được giữ nguyên để không ảnh hưởng giá trị lưu xuống Supabase.
+const normalizeAddressLabel = (value: string) =>
+  String(value || '')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
-    .includes(
-      provinceSearch
-        .toLowerCase()
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-    )
+    .toLocaleLowerCase('vi')
+    .trim()
+
+const getDistrictPriority = (name: string) => {
+  const value = normalizeAddressLabel(name)
+  if (/^(quan|q\.?)(\s|$)/.test(value)) return 0
+  if (/^(thanh pho|tp\.?)(\s|$)/.test(value)) return 1
+  if (/^thi xa(\s|$)/.test(value)) return 2
+  if (/^huyen(\s|$)/.test(value)) return 3
+  return 4
+}
+
+const sortedDistricts = [...districts].sort((a, b) => {
+  const priorityDiff = getDistrictPriority(a.name) - getDistrictPriority(b.name)
+  if (priorityDiff !== 0) return priorityDiff
+  return String(a.name || '').localeCompare(String(b.name || ''), 'vi')
+})
+
+const getWardPriority = (name: string) => {
+  const value = normalizeAddressLabel(name)
+  if (/^phuong(\s|$)/.test(value)) return 0
+  if (/^thi tran(\s|$)/.test(value)) return 1
+  if (/^xa(\s|$)/.test(value)) return 2
+  return 3
+}
+
+const sortedWards = [...wards].sort((a, b) => {
+  const priorityDiff = getWardPriority(a.name) - getWardPriority(b.name)
+  if (priorityDiff !== 0) return priorityDiff
+  return String(a.name || '').localeCompare(String(b.name || ''), 'vi')
+})
+
+const normalizedProvinceSearch = provinceSearch
+  .toLowerCase()
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+
+const filteredProvinces = sortedProvinces.filter((province) =>
+  getProvinceDisplayName(province.name)
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .includes(normalizedProvinceSearch)
+)
+
+const normalizeDropdownSearch = (value: string) => normalizeAddressLabel(value)
+const filteredDistricts = sortedDistricts.filter((district) =>
+  normalizeDropdownSearch(district.name).includes(normalizeDropdownSearch(districtSearch))
+)
+const filteredWards = sortedWards.filter((ward) =>
+  normalizeDropdownSearch(ward.name).includes(normalizeDropdownSearch(wardSearch))
 )
 
 useEffect(() => {
@@ -429,7 +517,13 @@ const loadOrder = async (id: string) => {
     data.shipping_method || 'standard'
   )
 
-  setDiscountValue(data.discount || 0)
+  // orders.discount lưu tổng giảm giá (giảm từng sản phẩm + giảm toàn đơn).
+  // Trừ phần giảm từng sản phẩm đã được lưu ở order_items để tránh cộng trùng khi sửa đơn.
+  const savedProductDiscount = (data.order_items || []).reduce(
+    (sum: number, item: any) => sum + Number(item.discount_amount || 0),
+    0,
+  )
+  setDiscountValue(Math.max(0, Number(data.discount || 0) - savedProductDiscount))
 
   setDiscountType('amount')
 
@@ -451,7 +545,10 @@ const loadOrder = async (id: string) => {
 
       quantity: item.quantity,
 
-      price: item.sale_price,
+      // Giá gốc trước giảm; tương thích đơn cũ chưa có dữ liệu giảm giá.
+      price: Number(item.original_unit_price ?? item.sale_price ?? 0),
+      itemDiscountType: item.item_discount_type === 'percent' ? 'percent' : 'amount',
+      itemDiscountValue: Number(item.item_discount_value ?? 0),
 
     }))
 
@@ -519,6 +616,8 @@ const loadOrder = async (id: string) => {
         product: p,
         quantity: 1,
         price: p.sale_price,
+        itemDiscountType: 'amount',
+        itemDiscountValue: 0,
       },
     ]
   })
@@ -540,6 +639,24 @@ const loadOrder = async (id: string) => {
         prev.map((l) => (l.product.id === id ? { ...l, price } : l)),
       )
 
+    const updateItemDiscount = (
+      id: string,
+      patch: Partial<Pick<CartLine, 'itemDiscountType' | 'itemDiscountValue'>>,
+    ) => setCart((prev) => prev.map((line) =>
+      line.product.id === id ? { ...line, ...patch } : line
+    ))
+
+    const getItemDiscount = (line: CartLine) => {
+      const gross = Math.max(0, Number(line.price || 0) * line.quantity)
+      const raw = line.itemDiscountType === 'percent'
+        ? gross * Math.min(100, Math.max(0, Number(line.itemDiscountValue || 0))) / 100
+        : Number(line.itemDiscountValue || 0) * line.quantity
+      return Math.min(gross, Math.max(0, Math.round(raw)))
+    }
+
+    const getItemNetTotal = (line: CartLine) =>
+      Math.max(0, line.price * line.quantity - getItemDiscount(line))
+
     const removeLine = (id: string) =>
       setCart((prev) => prev.filter((l) => l.product.id !== id))
 
@@ -548,15 +665,33 @@ const loadOrder = async (id: string) => {
   0
 )
 
+const productDiscountTotal = cart.reduce(
+  (sum, line) => sum + getItemDiscount(line),
+  0
+)
+
+// Dùng để ghi rõ tỷ lệ giảm trên hóa đơn khi các sản phẩm cùng áp dụng một mức %. 
+const discountedPercentLines = cart.filter(
+  (line) => getItemDiscount(line) > 0 && line.itemDiscountType === 'percent'
+)
+const productDiscountPercentages = Array.from(new Set(
+  discountedPercentLines.map((line) => Math.min(100, Math.max(0, Number(line.itemDiscountValue || 0))))
+))
+const productDiscountLabel =
+  productDiscountTotal > 0 && discountedPercentLines.length === cart.filter((line) => getItemDiscount(line) > 0).length && productDiscountPercentages.length === 1
+    ? `Giảm giá sản phẩm (${productDiscountPercentages[0]}%)`
+    : 'Giảm giá sản phẩm'
+
+const afterProductDiscount = Math.max(0, subtotal - productDiscountTotal)
+
 const discountAmount =
   discountType === 'percent'
-    ? Math.round(subtotal * discountValue / 100)
-    : discountValue
+    ? Math.round(afterProductDiscount * Math.min(100, Math.max(0, discountValue)) / 100)
+    : Math.min(afterProductDiscount, Math.max(0, discountValue))
 
-const total =
-  subtotal -
-  discountAmount +
-  shippingFee
+const totalDiscountAmount = productDiscountTotal + discountAmount
+
+const total = Math.max(0, afterProductDiscount - discountAmount) + shippingFee
 
     const normalizeVietnamPhone = (value: string) => {
   let digits = String(value || '').replace(/\D/g, '')
@@ -597,6 +732,103 @@ const findExistingCustomerByPhone = async (phone: string) => {
   return matches.length === 1
     ? { duplicate: true, ambiguous: false, customer: matches[0] }
     : null
+}
+
+// Đồng bộ địa chỉ khách hàng cũ vào đúng 3 dropdown tỉnh/quận/phường.
+// Địa chỉ cũ thường lưu dạng chuỗi: số nhà, phường, quận, tỉnh/thành phố.
+const applyExistingCustomerAddress = async (rawAddress: string) => {
+  const address = String(rawAddress || '').trim()
+  if (!address) return false
+
+  const normalizePart = (value: string) => String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/^(thanh pho|tp\.?|tinh|quan|q\.?|huyen|h\.?|thi xa|phuong|p\.?|xa|thi tran)\s*/i, '')
+    .replace(/[^a-z0-9]/g, '')
+
+  const parts = address.split(',').map((part) => part.trim()).filter(Boolean)
+  if (!parts.length) return false
+
+  // Một số hồ sơ cũ dùng địa giới hành chính trước khi thay đổi (quận/phường cũ).
+  // Nếu API hiện tại không còn mã tương ứng, giữ nguyên TOÀN BỘ địa chỉ đã lưu,
+  // không cắt còn số nhà và không bắt nhân viên chọn lại dropdown.
+  const keepLegacyAddressAsText = () => {
+    setSelectedProvince('')
+    setSelectedDistrict('')
+    setSelectedWard('')
+    setDistricts([])
+    setWards([])
+    setStreetAddress(address)
+    return false
+  }
+
+  let provinceList = provinces
+  if (!provinceList.length) {
+    const provinceResponse = await fetch('https://provinces.open-api.vn/api/v1/?depth=1')
+    if (!provinceResponse.ok) return false
+    provinceList = await provinceResponse.json()
+    setProvinces(provinceList || [])
+  }
+
+  const findPart = (items: any[], part: string) => {
+    const target = normalizePart(part)
+    if (!target) return null
+    return items.find((item) => {
+      const candidate = normalizePart(item.name)
+      return candidate === target || candidate.includes(target) || target.includes(candidate)
+    }) || null
+  }
+
+  // Xác định theo tên hành chính ở cuối chuỗi, không dựa vào vị trí cố định.
+  const provincePart = [...parts].reverse().find((part) =>
+    /^(thành phố|tp\.?|tỉnh)\s*/i.test(part) ||
+    provinceList.some((item: any) => normalizePart(item.name) === normalizePart(part))
+  )
+  const matchedProvince = provincePart ? findPart(provinceList, provincePart) : null
+  if (!matchedProvince) {
+    // Giữ nguyên địa chỉ cũ nếu tỉnh/thành không khớp danh mục API hiện tại.
+    return keepLegacyAddressAsText()
+  }
+
+  setSelectedProvince(String(matchedProvince.code))
+  const districtResponse = await fetch(`https://provinces.open-api.vn/api/v1/p/${matchedProvince.code}?depth=2`)
+  if (!districtResponse.ok) return false
+  const districtData = await districtResponse.json()
+  const nextDistricts = districtData?.districts || []
+  setDistricts(nextDistricts)
+
+  const districtPart = [...parts].reverse().find((part) =>
+    /^(quận|q\.?|huyện|h\.?|thị xã|thành phố|tp\.?)\s*/i.test(part) ||
+    nextDistricts.some((item: any) => normalizePart(item.name) === normalizePart(part))
+  )
+  const matchedDistrict = districtPart ? findPart(nextDistricts, districtPart) : null
+  if (!matchedDistrict) {
+    // API có thể không còn quận/huyện cũ; lưu/hiển thị nguyên văn địa chỉ KH.
+    return keepLegacyAddressAsText()
+  }
+
+  setSelectedDistrict(String(matchedDistrict.code))
+  const wardResponse = await fetch(`https://provinces.open-api.vn/api/v1/d/${matchedDistrict.code}?depth=2`)
+  if (!wardResponse.ok) return false
+  const wardData = await wardResponse.json()
+  const nextWards = wardData?.wards || []
+  setWards(nextWards)
+
+  const wardPart = [...parts].reverse().find((part) =>
+    /^(phường|p\.?|xã|thị trấn)\s*/i.test(part) ||
+    nextWards.some((item: any) => normalizePart(item.name) === normalizePart(part))
+  )
+  const matchedWard = wardPart ? findPart(nextWards, wardPart) : null
+
+  if (!matchedWard) {
+    // Không để địa chỉ bị rút gọn còn số nhà khi thiếu phường/xã trong API.
+    return keepLegacyAddressAsText()
+  }
+
+  setSelectedWard(String(matchedWard.code))
+  setStreetAddress(parts[0] || '')
+  return true
 }
 
 const loadExistingCustomerPurchaseSummary = async (customerId: string) => {
@@ -657,9 +889,8 @@ const checkCustomerPhone = async (phone: string) => {
       setCustomerTitle(found.customer_title === 'Chị' ? 'Chị' : 'Anh')
       setCustomerSource(found.customer_source || 'Website')
       setCustomerNote(found.customer_note || '')
-      setCustomerAddress(found.address || '')
-      setStreetAddress(found.address || '')
       setCustomer(found)
+      await applyExistingCustomerAddress(found.address || '')
       toast.success(`Đã tìm thấy khách hàng ${found.full_name || 'Chưa có tên'} · Mã KH: ${fullCode || 'Chưa có mã'}. Thông tin khách hàng đã được tự động truy xuất và điền vào biểu mẫu.`)
     }
 
@@ -826,14 +1057,48 @@ useEffect(() => {
   setCustomerNote(matchedCustomer.customer_note || '')
   setCustomerName(matchedCustomer.full_name || '')
   setCustomerPhone(matchedCustomer.phone || '')
-  setCustomerAddress(matchedCustomer.address || '')
-  setStreetAddress(matchedCustomer.address || '')
+  await applyExistingCustomerAddress(matchedCustomer.address || '')
 
   toast.success(`Đã tìm thấy khách hàng: ${matchedCustomer.full_name || 'Không có tên'}`)
 }
 
 
+    // Khách mới phải chọn đủ dropdown. Khách cũ đã xác thực bằng SĐT
+    // được dùng nguyên địa chỉ đã lưu dù dữ liệu cũ thiếu quận/phường trong dropdown.
+    const validateDeliveryAddress = (knownExistingCustomer?: any) => {
+      const currentPhone = normalizeVietnamPhone(customerPhone)
+      const candidate = knownExistingCustomer || existingPhoneCustomer
+      const savedPhone = normalizeVietnamPhone(candidate?.phone || '')
+      const isVerifiedExistingCustomer = Boolean(
+        candidate?.id &&
+        String(candidate?.address || '').trim().length > 0 &&
+        currentPhone.length >= 9 &&
+        savedPhone.length >= 9 &&
+        currentPhone.slice(-9) === savedPhone.slice(-9)
+      )
+
+      if (isVerifiedExistingCustomer) return true
+
+      const missing: string[] = []
+      if (!selectedProvince) missing.push('Tỉnh / Thành phố')
+      if (!selectedDistrict) missing.push('Quận / Huyện')
+      if (!selectedWard) missing.push('Phường / Xã')
+
+      if (missing.length > 0) {
+        toast.error(`Vui lòng chọn đầy đủ: ${missing.join(', ')}`)
+        return false
+      }
+
+      return true
+    }
+
+    const openOrderConfirmation = () => {
+      if (!validateDeliveryAddress(existingPhoneCustomer)) return
+      setShowConfirm(true)
+    }
+
     const updateOrder = async () => {
+      if (!validateDeliveryAddress(existingPhoneCustomer)) return
       if (!orderId) {
         toast.error('Không tìm thấy mã đơn hàng')
         return
@@ -887,7 +1152,7 @@ useEffect(() => {
           .update({
             customer_name: customerName,
             subtotal,
-            discount: discountAmount,
+            discount: totalDiscountAmount,
             shipping_fee: shippingFee,
             total_amount: total,
             paid_amount: paid,
@@ -930,8 +1195,13 @@ useEffect(() => {
               product_name: item.product.name,
               color: item.product.color,
               quantity: item.quantity,
-              sale_price: item.price,
-              subtotal: item.price * item.quantity,
+              // sale_price/subtotal là giá trị sau giảm; giữ riêng giá gốc và mức giảm.
+              sale_price: getItemNetTotal(item) / item.quantity,
+              subtotal: getItemNetTotal(item),
+              original_unit_price: Number(item.price || 0),
+              item_discount_type: item.itemDiscountType || 'amount',
+              item_discount_value: Number(item.itemDiscountValue || 0),
+              discount_amount: getItemDiscount(item),
             }))
           )
 
@@ -989,11 +1259,30 @@ useEffect(() => {
             setCustomerTitle(matchedExistingPhoneCustomer.customer_title === 'Chị' ? 'Chị' : 'Anh')
             setCustomerSource(matchedExistingPhoneCustomer.customer_source || 'Website')
             setCustomerNote(matchedExistingPhoneCustomer.customer_note || '')
-            setCustomerAddress(matchedExistingPhoneCustomer.address || '')
-            setStreetAddress(matchedExistingPhoneCustomer.address || '')
+            await applyExistingCustomerAddress(matchedExistingPhoneCustomer.address || '')
           }
         }
       }
+
+      // Luôn đồng bộ lại địa chỉ của khách cũ trước khi validate, kể cả khi tra cứu SĐT đã hoàn tất từ trước.
+      if (matchedExistingPhoneCustomer?.address) {
+        await applyExistingCustomerAddress(matchedExistingPhoneCustomer.address)
+      }
+
+      // Chỉ khách cũ đã khớp SĐT và có địa chỉ lưu sẵn mới được bỏ qua dropdown.
+      // Lưu nguyên văn địa chỉ cũ để không bị mất quận/phường do dữ liệu dropdown thiếu.
+      if (!validateDeliveryAddress(matchedExistingPhoneCustomer)) return
+      const isSameVerifiedExistingCustomer = Boolean(
+        matchedExistingPhoneCustomer?.id &&
+        normalizedCurrentPhone.length >= 9 &&
+        normalizeVietnamPhone(matchedExistingPhoneCustomer.phone || '').slice(-9) === normalizedCurrentPhone.slice(-9) &&
+        String(matchedExistingPhoneCustomer.address || '').trim()
+      )
+      // Khách cũ: dùng nguyên văn địa chỉ trong hồ sơ, kể cả địa chỉ thuộc
+      // hệ quận/phường cũ không còn trong danh mục dropdown hiện tại.
+      const deliveryAddressToSave = isSameVerifiedExistingCustomer
+        ? String(matchedExistingPhoneCustomer.address).trim()
+        : customerAddress
 
 const now = new Date()
 
@@ -1039,7 +1328,7 @@ let customerId: string | null = null
               customer_source: customerSource,
               customer_note: customerNote,
               full_name: customerName,
-              address: customerAddress,
+              address: deliveryAddressToSave,
             })
             .eq('id', existingCustomer.id)
 
@@ -1096,7 +1385,7 @@ const customerCode =
 
   phone: customerPhone,
 
-  address: customerAddress,
+  address: deliveryAddressToSave,
 
   total_orders: 1,
 
@@ -1162,7 +1451,7 @@ const {
 
       subtotal: subtotal,
 
-      discount: discountAmount,
+      discount: totalDiscountAmount,
 
       shipping_fee: shippingFee,
 
@@ -1224,11 +1513,24 @@ product_name:
   quantity:
     item.quantity,
 
+  // sale_price/subtotal là giá trị sau giảm; giữ riêng giá gốc và mức giảm.
   sale_price:
-    item.price,
+    getItemNetTotal(item) / item.quantity,
 
   subtotal:
-    item.price * item.quantity,
+    getItemNetTotal(item),
+
+  original_unit_price:
+    Number(item.price || 0),
+
+  item_discount_type:
+    item.itemDiscountType || 'amount',
+
+  item_discount_value:
+    Number(item.itemDiscountValue || 0),
+
+  discount_amount:
+    getItemDiscount(item),
 }))
           )
 
@@ -1307,11 +1609,11 @@ product_name:
 
   <PageShell title="Tạo đơn hàng mới">
 
-    <div className="create-order-page grid min-w-0 gap-4 lg:grid-cols-12 lg:gap-6">
+    <div className="create-order-page grid min-w-0 gap-4 lg:grid-cols-12 lg:gap-5" style={{ fontFamily: 'Arial, Helvetica, sans-serif' }}>
 
           {/* LEFT PANEL */}
 
-<div className="create-order-left flex min-w-0 flex-col gap-4 lg:col-span-8">
+<div className="create-order-left flex min-w-0 flex-col gap-4 lg:col-span-7">
 
             <div >
 
@@ -1320,15 +1622,16 @@ product_name:
   {/* TÌM KIẾM */}
   <div className="relative min-w-0 flex-1">
 
+    {/* Mobile: dùng vị trí icon tìm kiếm làm nút mở menu điều hướng */}
+    <SidebarTrigger
+      className="absolute left-1 top-1/2 z-10 size-9 -translate-y-1/2 rounded-lg text-slate-400 hover:bg-slate-800 sm:hidden"
+      aria-label="Mở menu điều hướng"
+    />
+
+    {/* Desktop: giữ icon tìm kiếm */}
     <Search
       size={16}
-      className="
-        absolute
-        left-3
-        top-1/2
-        -translate-y-1/2
-        text-slate-400
-      "
+      className="absolute left-3 top-1/2 hidden -translate-y-1/2 text-slate-400 sm:block"
     />
 
     <input
@@ -1345,7 +1648,7 @@ product_name:
         border-slate-700
         bg-slate-900
         py-2.5
-        pl-10
+        pl-11
         pr-3
         text-sm
         text-white
@@ -1807,228 +2110,113 @@ sm:p-3
     <div className="space-y-1 sm:space-y-3">
 
       {cart.map((item) => (
-
-        <div
-          key={item.product.id}
-          className="
-            create-order-cart-row
-            flex
-            min-w-0
-            items-center
-            gap-1.5
-            rounded-lg
-            border
-            border-slate-800
-            px-1.5
-            py-1.5
-            sm:gap-3
-            sm:p-3
-          "
-        >
-
-          {/* ẢNH */}
+        <div key={item.product.id} className="co-cart-item">
           <img
-            src={
-              item.product.image_url ||
-              '/placeholder-product.png'
-            }
-            className="
-              create-order-cart-image
-              h-8
-              w-8
-              shrink-0
-              rounded-md
-              object-cover
-              sm:h-16
-              sm:w-16
-            "
-            alt=""
+            src={item.product.image_url || '/placeholder-product.png'}
+            className="co-cart-image"
+            alt={item.product.name || 'Sản phẩm'}
           />
 
-          {/* TÊN + SKU */}
-<div className="create-order-cart-info min-w-0 flex-1">
+          <div className="co-cart-info">
+            <div className="co-cart-product-copy">
+              <div className="co-cart-name">
+                {getBaseProductName(item.product.name)}
+              </div>
+              <div className="co-cart-sku">
+                {item.product.sku}
+                {item.product.color ? ` · ${item.product.color}` : ''}
+              </div>
+            </div>
 
-  <div
-    className="
-      break-words
-      text-[12px]
-      font-bold
-      leading-[15px]
-      text-white
-      sm:text-base
-      sm:leading-5
-    "
-  >
-    {getBaseProductName(item.product.name)}
-  </div>
+            <div className="co-cart-discount">
+              <label htmlFor={`discount-${item.product.id}`}>Giảm SP:</label>
+              <input
+                id={`discount-${item.product.id}`}
+                type="number"
+                inputMode="decimal"
+                min="0"
+                max={item.itemDiscountType === 'percent' ? 100 : undefined}
+                value={item.itemDiscountValue}
+                onChange={(e) => updateItemDiscount(item.product.id, {
+                  itemDiscountValue: e.target.value,
+                })}
+                onBlur={() => updateItemDiscount(item.product.id, {
+                  itemDiscountValue: Math.max(
+                    0,
+                    item.itemDiscountType === 'percent'
+                      ? Math.min(100, Number(item.itemDiscountValue) || 0)
+                      : Number(item.itemDiscountValue) || 0,
+                  ),
+                })}
+                aria-label={`Mức giảm giá ${item.product.name}`}
+              />
+              <select
+                value={item.itemDiscountType}
+                onChange={(e) => updateItemDiscount(item.product.id, {
+                  itemDiscountType: e.target.value as 'amount' | 'percent',
+                })}
+                aria-label={`Loại giảm giá ${item.product.name}`}
+              >
+                <option value="amount">VND / SP</option>
+                <option value="percent">%</option>
+              </select>
+            </div>
 
-  <div
-    className="
-      mt-0.5
-      break-all
-      text-[8px]
-      leading-3
-      text-slate-500
-      sm:text-xs
-      sm:text-slate-400
-    "
-  >
-    {item.product.sku}
-  </div>
-
-</div>
-
-          {/* MÀU */}
-          {item.product.color && (
-            <span className="
-              hidden
-              shrink-0
-              rounded-full
-              bg-cyan-500/15
-              px-1.5
-              py-0.5
-              text-[8px]
-              text-cyan-300
-              sm:inline-flex
-              sm:text-[9px]
-            ">
-              {item.product.color}
-            </span>
-          )}
-
-          {/* GIÁ */}
-<span
-  className="
-    create-order-cart-price
-    shrink-0
-    whitespace-nowrap
-    text-[14px]
-    font-bold
-    leading-5
-    text-cyan-400
-    sm:text-base
-  "
->
-  {item.price.toLocaleString('vi-VN')} đ
-</span>
-
-          {/* SỐ LƯỢNG */}
-          <div className="create-order-cart-quantity flex shrink-0 items-center gap-0.5">
-            <button
-              type="button"
-              onClick={() =>
-                updateQty(item.product.id, -1)
-              }
-              aria-label="Giảm số lượng"
-              className="
-                flex
-                h-8
-                w-8
-                shrink-0
-                items-center
-                justify-center
-                rounded-md
-                bg-slate-700
-                text-sm
-                font-bold
-                leading-none
-                transition
-                active:scale-95
-                sm:h-8
-                sm:w-8
-                sm:rounded-md
-                sm:text-sm
-              "
-            >
-              −
-            </button>
-
-            <span className="
-              min-w-[20px]
-              text-center
-              text-[12px]
-              font-semibold
-              tabular-nums
-              sm:min-w-[24px]
-              sm:text-sm
-            ">
-              {item.quantity}
-            </span>
-
-            <button
-              type="button"
-              onClick={() =>
-                updateQty(item.product.id, 1)
-              }
-              aria-label="Tăng số lượng"
-              className="
-                flex
-                h-8
-                w-8
-                shrink-0
-                items-center
-                justify-center
-                rounded-md
-                bg-slate-700
-                text-sm
-                font-bold
-                leading-none
-                transition
-                active:scale-95
-                sm:h-8
-                sm:w-8
-                sm:rounded-md
-                sm:text-sm
-              "
-            >
-              +
-            </button>
+            {getItemDiscount(item) > 0 && (
+              <div className="co-cart-saving">
+                Tiết kiệm {(getItemDiscount(item) / Math.max(1, item.quantity)).toLocaleString('vi-VN')} đ / sản phẩm
+              </div>
+            )}
           </div>
 
-          {/* XÓA */}
-          <button
-            type="button"
-            onClick={() =>
-              removeLine(item.product.id)
-            }
-            aria-label="Xóa sản phẩm"
-            className="create-order-cart-remove
-              flex
-              h-8
-              w-8
-              shrink-0
-              items-center
-              justify-center
-              rounded-md
-              bg-red-500
-              text-sm
-              font-bold
-              leading-none
-              text-white
-              transition
-              hover:bg-red-400
-              active:scale-95
-              sm:h-8
-              sm:w-8
-              sm:rounded-md
-              sm:text-sm
-            "
-          >
-            ×
-          </button>
+          <div className="co-cart-actions">
+            <div className="co-cart-price">
+              {(Number(item.product.original_price || 0) > Number(item.price || 0) || getItemDiscount(item) > 0) && (
+                <span className="co-cart-original-price">
+                  {(Number(item.product.original_price || 0) > Number(item.price || 0)
+                    ? Number(item.product.original_price)
+                    : Number(item.price || 0)
+                  ).toLocaleString('vi-VN')} đ
+                </span>
+              )}
+              <strong>
+                {(getItemNetTotal(item) / Math.max(1, item.quantity)).toLocaleString('vi-VN')} đ
+              </strong>
+            </div>
 
+            <div className="co-cart-action-row">
+              <div className="co-cart-quantity">
+                <button type="button" onClick={() => updateQty(item.product.id, -1)} aria-label="Giảm số lượng">−</button>
+                <span>{item.quantity}</span>
+                <button type="button" onClick={() => updateQty(item.product.id, 1)} aria-label="Tăng số lượng">+</button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => removeLine(item.product.id)}
+                aria-label="Xóa sản phẩm"
+                className="co-cart-remove"
+              >
+                <Trash2 size={17} />
+              </button>
+            </div>
+          </div>
         </div>
-
       ))}
 
       <div className="mt-1.5 border-t border-slate-700 pt-1.5 sm:mt-2 sm:pt-2">
 
         <div className="flex justify-between text-sm font-semibold sm:mt-2 sm:text-[17px]">
           <span>Tạm tính</span>
-          <span>
-            {subtotal.toLocaleString('vi-VN')} đ
-          </span>
+          <span>{subtotal.toLocaleString('vi-VN')} đ</span>
         </div>
+
+        {productDiscountTotal > 0 && (
+          <div className="mt-1 flex justify-between text-xs text-green-400">
+            <span>Giảm giá sản phẩm</span>
+            <span>−{productDiscountTotal.toLocaleString('vi-VN')} đ</span>
+          </div>
+        )}
 
         <div className="mt-1 flex justify-between text-sm font-bold text-green-400 sm:mt-2">
           <span>Tổng</span>
@@ -2049,7 +2237,7 @@ sm:p-3
 
 {/* RIGHT SIDEBAR */}
 
-<div className="create-order-right min-w-0 scroll-mt-4 border-t border-slate-800 pt-4 lg:col-span-4 lg:border-0 lg:pt-0">
+<div className="create-order-right min-w-0 scroll-mt-4 border-t border-slate-800 pt-4 lg:col-span-5 lg:border-0 lg:pt-0">
 
   <div
     className="
@@ -2060,6 +2248,7 @@ sm:p-3
       bg-slate-900
       p-2
       sm:p-5
+      lg:p-6
       lg:sticky
       lg:top-4
       shadow-lg
@@ -2259,7 +2448,7 @@ sm:p-3
   <div className="grid grid-cols-4 gap-1.5">
     {[
       { value: 'Facebook', label: 'FB' },
-      { value: 'TikTok', label: 'TikTok' },
+      { value: 'IG', label: 'IG' },
       { value: 'Zalo', label: 'Zalo' },
       { value: 'Website', label: 'Website' },
     ].map((source) => (
@@ -2333,7 +2522,7 @@ sm:p-3
       {provinces.find(
         (province) =>
           String(province.code) === String(selectedProvince)
-      )?.name || 'Tỉnh / TP'}
+      )?.name ? getProvinceDisplayName(provinces.find((province) => String(province.code) === String(selectedProvince))?.name || '') : 'Tỉnh / TP'}
     </span>
 
     <ChevronDown
@@ -2374,6 +2563,8 @@ sm:p-3
               type="button"
               onClick={() => {
                 setSelectedProvince(String(province.code))
+                setDistrictOpen(false)
+                setWardOpen(false)
                 setProvinceOpen(false)
                 setProvinceSearch('')
               }}
@@ -2383,7 +2574,7 @@ sm:p-3
                   : 'text-slate-200'
               }`}
             >
-              {province.name}
+              {getProvinceDisplayName(province.name)}
             </button>
           ))
         )}
@@ -2392,33 +2583,77 @@ sm:p-3
   )}
 </div>
 
-                  <select
-                    value={selectedDistrict}
-                    onChange={(e) => setSelectedDistrict(e.target.value)}
-                    disabled={!selectedProvince}
-                    className="h-9 w-full rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white outline-none transition disabled:cursor-not-allowed disabled:opacity-40 focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500/30 sm:h-11 sm:px-3 sm:py-3 sm:text-sm"
-                  >
-                    <option value="">Quận / Huyện</option>
-                    {districts.map((district) => (
-                      <option key={district.code} value={district.code}>
-                        {district.name}
-                      </option>
-                    ))}
-                  </select>
+                  {/* District searchable dropdown: đô thị ưu tiên, hiển thị khoảng 6 dòng */}
+                  <div className="relative min-w-0">
+                    <button
+                      type="button"
+                      disabled={!selectedProvince}
+                      onClick={() => {
+                        setDistrictOpen((open) => !open)
+                        setDistrictSearch('')
+                        setWardOpen(false)
+                      }}
+                      className="flex h-9 w-full items-center justify-between rounded-md border border-slate-700 bg-slate-900 px-2.5 text-left text-xs text-white outline-none transition hover:border-slate-600 focus:border-cyan-500 disabled:cursor-not-allowed disabled:opacity-40 sm:h-11 sm:px-3 sm:text-sm"
+                    >
+                      <span className={selectedDistrict ? 'truncate text-white' : 'truncate text-slate-400'}>
+                        {districts.find((item) => String(item.code) === String(selectedDistrict))?.name || 'Quận / Huyện'}
+                      </span>
+                      <ChevronDown size={15} className={`ml-2 shrink-0 text-slate-400 transition-transform ${districtOpen ? 'rotate-180' : ''}`} />
+                    </button>
+                    {districtOpen && (
+                      <div className="absolute left-0 top-[calc(100%+5px)] z-[60] w-full min-w-[190px] overflow-hidden rounded-xl border border-slate-700 bg-slate-950 shadow-2xl">
+                        <div className="border-b border-slate-800 p-2">
+                          <div className="relative">
+                            <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
+                            <input autoFocus value={districtSearch} onChange={(e) => setDistrictSearch(e.target.value)} placeholder="Tìm nhanh quận / huyện..." className="h-9 w-full rounded-lg border border-slate-700 bg-slate-900 pl-8 pr-2 text-xs text-white outline-none placeholder:text-slate-500 focus:border-cyan-500" />
+                          </div>
+                        </div>
+                        <div className="max-h-[216px] overflow-y-auto p-1">
+                          {filteredDistricts.length ? filteredDistricts.map((district) => (
+                            <button key={district.code} type="button" onClick={() => { setSelectedDistrict(String(district.code)); setDistrictOpen(false); setDistrictSearch('') }} className={`w-full rounded-lg px-3 py-2.5 text-left text-xs transition hover:bg-slate-800 sm:text-sm ${String(district.code) === String(selectedDistrict) ? 'bg-cyan-500/10 text-cyan-400' : 'text-slate-200'}`}>
+                              {district.name}
+                            </button>
+                          )) : <p className="px-3 py-4 text-center text-xs text-slate-500">Không tìm thấy quận / huyện</p>}
+                        </div>
+                      </div>
+                    )}
+                  </div>
 
-                  <select
-                    value={selectedWard}
-                    onChange={(e) => setSelectedWard(e.target.value)}
-                    disabled={!selectedDistrict}
-                    className="h-9 w-full rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white outline-none transition disabled:cursor-not-allowed disabled:opacity-40 focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500/30 sm:h-11 sm:px-3 sm:py-3 sm:text-sm"
-                  >
-                    <option value="">Phường / Xã</option>
-                    {wards.map((ward) => (
-                      <option key={ward.code} value={ward.code}>
-                        {ward.name}
-                      </option>
-                    ))}
-                  </select>
+                  {/* Ward searchable dropdown: phường ưu tiên trước xã, hiển thị khoảng 6 dòng */}
+                  <div className="relative min-w-0">
+                    <button
+                      type="button"
+                      disabled={!selectedDistrict}
+                      onClick={() => {
+                        setWardOpen((open) => !open)
+                        setWardSearch('')
+                        setDistrictOpen(false)
+                      }}
+                      className="flex h-9 w-full items-center justify-between rounded-md border border-slate-700 bg-slate-900 px-2.5 text-left text-xs text-white outline-none transition hover:border-slate-600 focus:border-cyan-500 disabled:cursor-not-allowed disabled:opacity-40 sm:h-11 sm:px-3 sm:text-sm"
+                    >
+                      <span className={selectedWard ? 'truncate text-white' : 'truncate text-slate-400'}>
+                        {wards.find((item) => String(item.code) === String(selectedWard))?.name || 'Phường / Xã'}
+                      </span>
+                      <ChevronDown size={15} className={`ml-2 shrink-0 text-slate-400 transition-transform ${wardOpen ? 'rotate-180' : ''}`} />
+                    </button>
+                    {wardOpen && (
+                      <div className="absolute right-0 top-[calc(100%+5px)] z-[60] w-full min-w-[190px] overflow-hidden rounded-xl border border-slate-700 bg-slate-950 shadow-2xl">
+                        <div className="border-b border-slate-800 p-2">
+                          <div className="relative">
+                            <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
+                            <input autoFocus value={wardSearch} onChange={(e) => setWardSearch(e.target.value)} placeholder="Tìm nhanh phường / xã..." className="h-9 w-full rounded-lg border border-slate-700 bg-slate-900 pl-8 pr-2 text-xs text-white outline-none placeholder:text-slate-500 focus:border-cyan-500" />
+                          </div>
+                        </div>
+                        <div className="max-h-[216px] overflow-y-auto p-1">
+                          {filteredWards.length ? filteredWards.map((ward) => (
+                            <button key={ward.code} type="button" onClick={() => { setSelectedWard(String(ward.code)); setWardOpen(false); setWardSearch('') }} className={`w-full rounded-lg px-3 py-2.5 text-left text-xs transition hover:bg-slate-800 sm:text-sm ${String(ward.code) === String(selectedWard) ? 'bg-cyan-500/10 text-cyan-400' : 'text-slate-200'}`}>
+                              {ward.name}
+                            </button>
+                          )) : <p className="px-3 py-4 text-center text-xs text-slate-500">Không tìm thấy phường / xã</p>}
+                        </div>
+                      </div>
+                    )}
+                  </div>
 
                 </div>
 
@@ -2445,7 +2680,7 @@ sm:p-3
 {/* PAYMENT */}
 
 <div
-  className="create-order-payment rounded-xl border border-slate-700 bg-slate-900 p-2 sm:p-5"
+  className="create-order-payment border-0 bg-transparent p-0"
   style={{ fontFamily: 'Arial, Helvetica, sans-serif' }}
 >
   
@@ -2460,7 +2695,7 @@ sm:p-3
    <div>
 
   <label className="text-xs text-slate-400">
-    Giảm giá
+    Giảm giá đơn hàng
   </label>
 
   <div className="mt-1 flex gap-2">
@@ -2511,7 +2746,7 @@ sm:p-3
         sm:py-2
       "
     >
-      <option value="amount">VNĐ</option>
+      <option value="amount">VND / SP</option>
       <option value="percent">%</option>
     </select>
 
@@ -2544,10 +2779,10 @@ sm:p-3
 
       <div className="mt-1 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
         {[
-          { value: 'cash', label: 'Tiền mặt' },
+         
           { value: 'bank', label: 'Chuyển khoản' },
           { value: 'cod', label: 'COD' },
-          { value: 'momo', label: 'MoMo' },
+        
         ].map((method) => (
           <button
             key={method.value}
@@ -2566,7 +2801,7 @@ sm:p-3
               sm:text-xs
               ${
                 paymentMethod === method.value
-                  ? 'border-cyan-400 bg-cyan-500/15 text-cyan-300 shadow-[0_0_0_1px_rgba(34,211,238,0.15)]'
+                  ? 'border-cyan-400 bg-cyan-500/10 text-cyan-300'
                   : 'border-slate-700 bg-slate-900 text-slate-400 hover:border-slate-600 hover:text-slate-200'
               }
             `}
@@ -2589,7 +2824,7 @@ sm:p-3
         {[
           { value: 'GHN', label: 'GHN' },
           { value: 'GHTK', label: 'Ahamove' },
-          { value: 'J&T', label: 'J&T' },
+          { value: 'J&T', label: 'Grab' },
           { value: 'Viettel', label: 'Viettel' },
           
         ].map((provider) => (
@@ -2610,7 +2845,7 @@ sm:p-3
               sm:text-xs
               ${
                 shippingProvider === provider.value
-                  ? 'border-cyan-400 bg-cyan-500/15 text-cyan-300 shadow-[0_0_0_1px_rgba(34,211,238,0.15)]'
+                  ? 'border-cyan-400 bg-cyan-500/10 text-cyan-300'
                   : 'border-slate-700 bg-slate-900 text-slate-400 hover:border-slate-600 hover:text-slate-200'
               }
             `}
@@ -2651,7 +2886,7 @@ sm:p-3
               sm:text-xs
               ${
                 shippingMethod === method.value
-                  ? 'border-cyan-400 bg-cyan-500/15 text-cyan-300 shadow-[0_0_0_1px_rgba(34,211,238,0.15)]'
+                  ? 'border-cyan-400 bg-cyan-500/10 text-cyan-300'
                   : 'border-slate-700 bg-slate-900 text-slate-400 hover:border-slate-600 hover:text-slate-200'
               }
             `}
@@ -2681,7 +2916,7 @@ sm:p-3
 
 {/* TOTAL */}
 
-<div className="create-order-total-summary mt-3 rounded-md border border-slate-800 bg-slate-900/40 p-2.5 sm:mt-6 sm:p-4">
+<div className="create-order-total-summary mt-3 border-t border-slate-700/70 pt-3 sm:mt-5 sm:pt-4">
   <div className="flex justify-between">
     <span>Tạm tính</span>
     <span>
@@ -2689,11 +2924,16 @@ sm:p-3
     </span>
   </div>
 
+  {productDiscountTotal > 0 && (
+    <div className="mt-1.5 flex justify-between text-sm text-green-400 sm:mt-3">
+      <span>{productDiscountLabel}</span>
+      <span>−{productDiscountTotal.toLocaleString('vi-VN')} đ</span>
+    </div>
+  )}
+
   <div className="mt-1.5 flex justify-between text-sm sm:mt-3">
-    <span>Giảm giá</span>
-    <span>
-      {discountAmount.toLocaleString('vi-VN')} đ
-    </span>
+    <span>Giảm giá đơn hàng</span>
+    <span>{discountAmount.toLocaleString('vi-VN')} đ</span>
   </div>
 
   <div className="mt-1.5 flex justify-between text-sm sm:mt-3">
@@ -2720,7 +2960,7 @@ sm:p-3
   </div>
 
   <button
-    onClick={() => setShowConfirm(true)}
+    onClick={openOrderConfirmation}
     className="
       mt-3
       w-full
@@ -2733,6 +2973,7 @@ sm:p-3
       sm:text-lg
       font-bold
       text-white
+      hidden sm:block
     "
   >
     Xác nhận tạo đơn
@@ -2744,10 +2985,104 @@ sm:p-3
 
 </div>
 
-       </div> 
-        
+       </div>
+
+        {/* Mobile sticky checkout summary: giữ node ổn định để tránh React insertBefore khi mở/đóng hóa đơn */}
+        <div
+          className={`create-order-mobile-checkout fixed inset-x-0 bottom-0 z-[80] bg-slate-950 px-4 pt-3 sm:hidden ${showPrint ? 'hidden' : ''}`}
+          aria-hidden={showPrint}
+          style={{ paddingBottom: 'calc(12px + env(safe-area-inset-bottom))' }}
+        >
+          <div className="mx-auto flex max-w-xl items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                <ShoppingCart size={13} />
+                <span>{cart.reduce((sum, item) => sum + item.quantity, 0)} sản phẩm</span>
+              </div>
+              <div className="mt-0.5 truncate text-base font-extrabold tracking-tight text-emerald-400">
+                {total.toLocaleString('vi-VN')} đ
+              </div>
+              <div className="text-[10px] text-slate-500">
+                Còn lại: {Math.max(total - paidAmount, 0).toLocaleString('vi-VN')} đ
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={openOrderConfirmation}
+              disabled={cart.length === 0}
+              className="flex h-12 shrink-0 items-center justify-center gap-2 rounded-lg bg-cyan-500 px-5 text-sm font-bold text-white transition hover:bg-cyan-400 active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Xác nhận đơn
+              <Check size={16} />
+            </button>
+          </div>
+        </div>
 
         <style>{`
+          /* Clean, consistent order form styling */
+          .create-order-page,
+          .create-order-page * {
+            font-family: Arial, Helvetica, sans-serif !important;
+            box-sizing: border-box;
+          }
+          .create-order-page { color: #e2e8f0; }
+          .create-order-cart,
+          .create-order-customer {
+            border: 1px solid rgba(100,116,139,.24) !important;
+            border-radius: 14px !important;
+            background: #0d1728 !important;
+            box-shadow: none !important;
+          }
+          .create-order-customer { padding: 20px !important; }
+          /* Payment is a section inside the customer panel, not another card. */
+          .create-order-payment {
+            border: 0 !important;
+            border-radius: 0 !important;
+            background: transparent !important;
+            box-shadow: none !important;
+            padding: 0 !important;
+          }
+          .create-order-customer h2,
+          .create-order-payment h2,
+          .create-order-cart h2 {
+            color: #f1f5f9;
+            font-weight: 700 !important;
+            letter-spacing: 0 !important;
+          }
+          .create-order-customer h2 {
+            margin: 0 0 16px !important;
+            padding: 0 0 12px !important;
+            border-bottom: 1px solid rgba(100,116,139,.22);
+          }
+          .create-order-payment h2 {
+            margin: 18px 0 12px !important;
+            padding: 0 !important;
+            border: 0 !important;
+          }
+          .create-order-page input,
+          .create-order-page select,
+          .create-order-page textarea {
+            border-color: rgba(100,116,139,.34) !important;
+            background-color: #111d30 !important;
+            box-shadow: none !important;
+          }
+          .create-order-page input:focus,
+          .create-order-page select:focus,
+          .create-order-page textarea:focus {
+            border-color: #06b6d4 !important;
+            outline: none !important;
+          }
+          .create-order-total-summary {
+            border: 0 !important;
+            border-radius: 0 !important;
+            background: transparent !important;
+            box-shadow: none !important;
+            padding: 0 !important;
+          }
+          .create-order-cart-row,
+          .create-order-product-row {
+            box-shadow: none !important;
+          }
           @media (max-width: 639px) {
             .create-order-stock-toolbar {
               display: flex !important;
@@ -2795,7 +3130,7 @@ sm:p-3
               letter-spacing: -.1px;
             }
 
-            .create-order-page { display:flex !important; flex-direction:column !important; gap:14px !important; padding-bottom:calc(24px + env(safe-area-inset-bottom)) !important; }
+            .create-order-page { display:flex !important; flex-direction:column !important; gap:14px !important; padding-bottom:calc(112px + env(safe-area-inset-bottom)) !important; }
             .create-order-left,.create-order-right { display:flex !important; flex-direction:column !important; gap:14px !important; width:100% !important; min-width:0 !important; }
             .create-order-left > div:first-child { display:flex; flex-direction:column; gap:10px; }
             .create-order-left > div:first-child > div:first-child { display:grid !important; grid-template-columns:minmax(0,1fr) 112px !important; gap:8px !important; margin-bottom:0 !important; }
@@ -2879,7 +3214,8 @@ sm:p-3
               border-radius:9px !important;
             }
 
-            .create-order-cart,.create-order-customer,.create-order-payment { width:100% !important; border-radius:16px !important; padding:14px !important; border-color:rgba(71,85,105,.55) !important; background:linear-gradient(155deg,rgba(15,23,42,.98),rgba(9,16,29,.98)) !important; box-shadow:0 10px 28px rgba(0,0,0,.18); }
+            .create-order-cart,.create-order-customer { width:100% !important; border-radius:13px !important; padding:9px !important; border:1px solid rgba(100,116,139,.22) !important; background:#0d1728 !important; box-shadow:none !important; }
+            .create-order-payment { width:100% !important; margin:0 !important; padding:0 !important; border:0 !important; border-radius:0 !important; background:transparent !important; box-shadow:none !important; }
             .create-order-cart h2,.create-order-customer h2,.create-order-payment h2 { font-size:15px !important; line-height:1.3 !important; letter-spacing:-.2px; }
 
             .create-order-cart-row { display:grid !important; grid-template-columns:46px minmax(0,1fr) auto !important; grid-template-areas:"image info price" "image quantity remove" !important; align-items:center !important; column-gap:9px !important; row-gap:7px !important; min-width:0 !important; padding:10px !important; border:1px solid rgba(71,85,105,.5) !important; border-radius:13px !important; background:rgba(2,6,23,.34) !important; }
@@ -2920,20 +3256,375 @@ sm:p-3
               width:11px !important;
               height:11px !important;
             }
-            .create-order-cart-remove { grid-area:remove !important; justify-self:end !important; }
-
+            /* Cart row: keep the two real JSX rows in normal flow.
+               The previous grid-area rules targeted class names that are not
+               present in this markup and caused product details to overlap. */
+            .create-order-cart-row {
+              display:flex !important;
+              flex-direction:column !important;
+              align-items:stretch !important;
+              gap:9px !important;
+              min-width:0 !important;
+              padding:10px !important;
+              border:1px solid rgba(71,85,105,.5) !important;
+              border-radius:13px !important;
+              background:rgba(2,6,23,.34) !important;
+            }
+            .create-order-cart-row > div:first-child {
+              display:flex !important;
+              align-items:center !important;
+              gap:9px !important;
+              width:100% !important;
+              min-width:0 !important;
+            }
+            .create-order-cart-row > div:first-child img {
+              width:46px !important;
+              height:46px !important;
+              flex:0 0 46px !important;
+              border-radius:10px !important;
+            }
+            .create-order-cart-row > div:first-child > div:nth-child(2) {
+              flex:1 1 auto !important;
+              min-width:0 !important;
+            }
+            .create-order-cart-row > div:first-child > div:nth-child(2) > div:first-child {
+              display:-webkit-box !important;
+              overflow:hidden !important;
+              -webkit-box-orient:vertical !important;
+              -webkit-line-clamp:2 !important;
+              font-size:12px !important;
+              line-height:1.35 !important;
+            }
+            .create-order-cart-row > div:first-child > div:nth-child(2) > div:last-child {
+              font-size:9px !important;
+              line-height:1.2 !important;
+            }
+            .create-order-cart-row > div:first-child > div:nth-child(3) {
+              flex:0 0 auto !important;
+              text-align:right !important;
+              white-space:nowrap !important;
+            }
+            .create-order-cart-row > div:nth-child(2) {
+              display:flex !important;
+              flex-direction:column !important;
+              align-items:stretch !important;
+              gap:8px !important;
+              width:100% !important;
+              margin:0 !important;
+              padding:8px 0 0 !important;
+              border-top:1px solid rgba(71,85,105,.45) !important;
+            }
+            .create-order-cart-row > div:nth-child(2) > div {
+              display:flex !important;
+              align-items:center !important;
+              justify-content:space-between !important;
+              width:100% !important;
+              min-width:0 !important;
+            }
+            .create-order-cart-row input {
+              width:82px !important;
+              min-width:82px !important;
+              height:34px !important;
+              min-height:34px !important;
+              text-align:center !important;
+              border-radius:9px !important;
+            }
+            .create-order-cart-row select {
+              width:118px !important;
+              min-width:118px !important;
+              height:34px !important;
+              min-height:34px !important;
+              border-radius:9px !important;
+            }
+            .create-order-cart-row > div:nth-child(2) button {
+              width:28px !important;
+              height:28px !important;
+              min-width:28px !important;
+              min-height:28px !important;
+              padding:0 !important;
+            }
             .create-order-cart .border-t { margin-top:10px !important; padding-top:10px !important; border-color:rgba(71,85,105,.55) !important; }
             .create-order-cart .border-t > div { font-size:13px !important; line-height:1.5 !important; }
             .create-order-right { border-top:0 !important; padding-top:0 !important; }
-            .create-order-customer h2,.create-order-payment h2 { margin-bottom:12px !important; padding-bottom:10px; border-bottom:1px solid rgba(71,85,105,.42); }
+            .create-order-customer { padding:8px !important; }
+            .create-order-payment { padding:0 !important; border:0 !important; background:transparent !important; }
+            .create-order-right { gap:8px !important; }
+            .create-order-customer .space-y-2 > * + * { margin-top:10px !important; }
+            .create-order-payment .space-y-1\.5 > * + * { margin-top:10px !important; }
+            .create-order-page input,.create-order-page select,.create-order-page textarea { background:#111d30 !important; border-color:rgba(100,116,139,.32) !important; box-shadow:none !important; }
+            .create-order-customer h2 { margin-bottom:10px !important; padding-bottom:8px !important; border-bottom:1px solid rgba(100,116,139,.18); }
+            .create-order-payment h2 { margin:15px 0 9px !important; padding:0 !important; border:0 !important; }
+            .create-order-right input,.create-order-right select,.create-order-right textarea { max-width:100% !important; }
+            .create-order-right input:not([type="checkbox"]),.create-order-right textarea { width:100% !important; }
+            .create-order-right .create-order-payment > .space-y-1\.5 > div > div.flex select { width:76px !important; flex:0 0 76px !important; }
+            .create-order-right .create-order-payment > .space-y-1\.5 > div > div.flex input { min-width:0 !important; flex:1 1 auto !important; }
             .create-order-customer label,.create-order-payment label { display:block; margin-bottom:5px; font-size:11px !important; font-weight:600; color:#94a3b8 !important; }
             .create-order-customer textarea { min-height:76px; padding:10px 11px !important; }
             .create-order-customer button,.create-order-payment button { min-height:40px; border-radius:10px !important; }
             .create-order-customer .grid.grid-cols-4 { gap:6px !important; }
             .create-order-customer .grid.grid-cols-4 button { padding-left:4px !important; padding-right:4px !important; font-size:10px !important; }
-            .create-order-payment .create-order-total-summary { margin-top:12px !important; border-radius:13px !important; border-color:rgba(71,85,105,.5) !important; background:rgba(2,6,23,.38) !important; padding:13px !important; }
-            .create-order-payment .create-order-total-summary button { min-height:48px !important; margin-top:13px !important; border-radius:12px !important; font-size:14px !important; }
+            .create-order-payment .create-order-total-summary { width:100% !important; margin-top:10px !important; border:0 !important; border-radius:0 !important; background:transparent !important; padding:10px 0 0 !important; box-shadow:none !important; border-top:1px solid rgba(100,116,139,.18) !important; }
+            .create-order-payment .create-order-total-summary button { min-height:48px !important; margin-top:13px !important; border-radius:10px !important; font-size:14px !important; }
             .create-order-page button { -webkit-tap-highlight-color:transparent; }
+          }
+        `}</style>
+
+        <style>{`
+          /* Cart layout rebuilt around the reference composition. */
+          .create-order-cart,
+          .create-order-cart * { box-sizing:border-box; }
+          .create-order-cart .co-cart-item {
+            display:grid;
+            grid-template-columns:150px minmax(0,1fr) minmax(300px,360px);
+            gap:28px;
+            align-items:stretch;
+            min-width:0;
+            min-height:214px;
+            padding:26px 30px;
+            border:1px solid #293A4A;
+            border-radius:22px;
+            background:#101E2B;
+          }
+          .create-order-cart .co-cart-image {
+            display:block;
+            width:150px;
+            height:150px;
+            aspect-ratio:1 / 1;
+            min-width:150px;
+            align-self:center;
+            object-fit:cover;
+            border-radius:21px;
+          }
+          .create-order-cart .co-cart-info {
+            display:flex;
+            flex-direction:column;
+            justify-content:space-between;
+            gap:22px;
+            min-width:0;
+            align-self:stretch;
+            padding:3px 0;
+          }
+          .create-order-cart .co-cart-product-copy { min-width:0; }
+          .create-order-cart .co-cart-name {
+            display:-webkit-box;
+            overflow:hidden;
+            color:#F5F7FA;
+            font-size:clamp(18px, 1.45vw, 25px);
+            line-height:1.25;
+            font-weight:700;
+            -webkit-box-orient:vertical;
+            -webkit-line-clamp:2;
+          }
+          .create-order-cart .co-cart-sku { margin-top:9px; color:#91A0B2; font-size:16px; line-height:1.3; }
+          .create-order-cart .co-cart-discount { display:flex; align-items:center; gap:12px; min-width:0; }
+          .create-order-cart .co-cart-discount label { flex:0 0 auto; color:#91A0B2; font-size:17px; font-weight:600; white-space:nowrap; }
+          .create-order-cart .co-cart-discount input,
+          .create-order-cart .co-cart-discount select {
+            height:60px;
+            min-height:60px;
+            border:1px solid #34485A;
+            border-radius:15px;
+            background:#132333;
+            color:#F5F7FA;
+            font:600 18px Arial,Helvetica,sans-serif;
+          }
+          .create-order-cart .co-cart-discount input { width:140px; min-width:0; padding:0 15px; }
+          .create-order-cart .co-cart-discount select { width:160px; min-width:0; padding:0 13px; }
+          .create-order-cart .co-cart-saving { color:#34D399; font-size:12px; line-height:1.3; }
+          .create-order-cart .co-cart-actions {
+            display:grid;
+            grid-template-rows:auto 1fr;
+            align-items:stretch;
+            justify-items:stretch;
+            gap:20px;
+            min-width:0;
+            height:100%;
+            padding:3px 0;
+          }
+          .create-order-cart .co-cart-price { min-width:0; text-align:right; white-space:nowrap; }
+          .create-order-cart .co-cart-price strong { display:block; color:#00D9F5; font-size:clamp(25px, 2.1vw, 34px); line-height:1.2; font-weight:800; }
+          .create-order-cart .co-cart-original-price { display:block; margin-bottom:4px; color:#91A0B2; font-size:14px; text-decoration:line-through; }
+          .create-order-cart .co-cart-action-row { display:flex; align-items:flex-end; justify-content:flex-end; gap:18px; min-width:0; }
+          .create-order-cart .co-cart-quantity { display:flex; align-items:center; justify-content:center; width:max-content; height:54px; overflow:hidden; border:1px solid #34485A; border-radius:14px; background:#0B1724; }
+          .create-order-cart .co-cart-quantity button { display:flex; align-items:center; justify-content:center; width:50px; height:54px; border:0; background:#263849; color:#F5F7FA; font-size:26px; font-weight:600; }
+          .create-order-cart .co-cart-quantity button:hover { background:#34495B; }
+          .create-order-cart .co-cart-quantity span { display:flex; align-items:center; justify-content:center; min-width:54px; padding:0 10px; color:#F5F7FA; font-size:19px; font-weight:700; font-variant-numeric:tabular-nums; }
+          .create-order-cart .co-cart-remove { display:flex; flex:0 0 54px; align-items:center; justify-content:center; width:54px; height:54px; padding:0; border:0; border-radius:13px; background:#FF343F; color:white; }
+          .create-order-cart .co-cart-remove:hover { background:#E92C37; }
+          .create-order-cart .co-cart-remove svg { width:23px; height:23px; }
+          @media (min-width:1200px) {
+            .create-order-cart .co-cart-item { grid-template-columns:150px minmax(0,1fr) 360px; }
+          }
+          @media (min-width:768px) and (max-width:1199px) {
+            .create-order-cart .co-cart-item { grid-template-columns:105px minmax(0,1fr) minmax(210px,270px); gap:16px; min-height:170px; padding:18px; }
+            .create-order-cart .co-cart-image { width:105px; height:105px; min-width:105px; border-radius:15px; }
+            .create-order-cart .co-cart-info { gap:16px; }
+            .create-order-cart .co-cart-name { font-size:17px; }
+            .create-order-cart .co-cart-sku { margin-top:6px; font-size:12px; }
+            .create-order-cart .co-cart-discount { flex-wrap:wrap; gap:8px; }
+            .create-order-cart .co-cart-discount label { font-size:12px; }
+            .create-order-cart .co-cart-discount input { width:105px; height:42px; min-height:42px; font-size:14px; }
+            .create-order-cart .co-cart-discount select { width:120px; height:42px; min-height:42px; font-size:13px; }
+            .create-order-cart .co-cart-actions { gap:16px; }
+            .create-order-cart .co-cart-price strong { font-size:22px; }
+            .create-order-cart .co-cart-action-row { gap:9px; }
+            .create-order-cart .co-cart-quantity { height:40px; }
+            .create-order-cart .co-cart-quantity button { width:36px; height:40px; font-size:19px; }
+            .create-order-cart .co-cart-quantity span { min-width:34px; font-size:14px; }
+            .create-order-cart .co-cart-remove { flex-basis:40px; width:40px; height:40px; }
+            .create-order-cart .co-cart-remove svg { width:18px; height:18px; }
+          }
+          @media (max-width:767px) {
+            /* Keep the current compact card composition; only tighten spacing. */
+            .create-order-cart .co-cart-item {
+              display:grid !important;
+              grid-template-columns: max-content minmax(58px,1fr) 64px max-content 32px !important;
+              grid-template-areas:
+                "image copy copy copy copy"
+                "price price price price price"
+                "discount-label discount-input discount-type quantity remove"
+                "saving saving saving saving saving";
+              align-items:center;
+              column-gap:4px;
+              row-gap:7px;
+              min-width:0;
+              min-height:0;
+              padding:10px;
+              border-radius:14px;
+            }
+            .create-order-cart .co-cart-image {
+              grid-area:image;
+              width:66px;
+              height:66px;
+              min-width:66px;
+              aspect-ratio:1/1;
+              align-self:start;
+              border-radius:11px;
+            }
+            .create-order-cart .co-cart-info,
+            .create-order-cart .co-cart-actions,
+            .create-order-cart .co-cart-action-row { display:contents !important; }
+            .create-order-cart .co-cart-product-copy {
+              grid-area:copy;
+              min-width:0;
+              align-self:center;
+            }
+            .create-order-cart .co-cart-name {
+              display:-webkit-box;
+              overflow:hidden;
+              font-size:12px;
+              line-height:1.25;
+              -webkit-box-orient:vertical;
+              -webkit-line-clamp:2;
+            }
+            .create-order-cart .co-cart-sku {
+              margin-top:3px;
+              overflow:hidden;
+              color:#91A0B2;
+              font-size:9px;
+              line-height:1.2;
+              text-overflow:ellipsis;
+              white-space:nowrap;
+            }
+            .create-order-cart .co-cart-price {
+              grid-area:price;
+              display:flex;
+              align-items:center;
+              justify-content:flex-end;
+              gap:5px;
+              min-width:0;
+              text-align:right;
+              white-space:nowrap;
+            }
+            .create-order-cart .co-cart-price strong { font-size:14px; line-height:1.2; }
+            .create-order-cart .co-cart-original-price { margin:0; font-size:8px; }
+            .create-order-cart .co-cart-discount { display:contents !important; }
+            .create-order-cart .co-cart-discount label {
+              grid-area:discount-label;
+              align-self:center;
+              margin:0;
+              color:#91A0B2;
+              font-size:8px;
+              line-height:1;
+              white-space:nowrap;
+            }
+            .create-order-cart .co-cart-discount input {
+              grid-area:discount-input;
+              width:100%;
+              min-width:0;
+              height:36px;
+              min-height:36px;
+              padding:0 7px;
+              border-radius:9px;
+              font-size:11px;
+            }
+            .create-order-cart .co-cart-discount select {
+              grid-area:discount-type;
+              width:64px;
+              min-width:0;
+              height:36px;
+              min-height:36px;
+              padding:0 4px;
+              border-radius:9px;
+              font-size:9px;
+            }
+            .create-order-cart .co-cart-quantity {
+              grid-area:quantity;
+              display:flex;
+              align-items:center;
+              justify-self:stretch;
+              width:100%;
+              min-width:0;
+              height:36px;
+              overflow:hidden;
+              border-radius:9px;
+            }
+            .create-order-cart .co-cart-quantity button {
+              width:22px;
+              min-width:22px;
+              height:36px;
+              flex:1 1 22px;
+              padding:0;
+              font-size:15px;
+            }
+            .create-order-cart .co-cart-quantity span {
+              min-width:20px;
+              padding:0 2px;
+              font-size:11px;
+            }
+            .create-order-cart .co-cart-remove {
+              grid-area:remove;
+              display:flex;
+              justify-self:end;
+              flex:0 0 32px;
+              width:32px;
+              min-width:32px;
+              height:36px;
+              border-radius:9px;
+            }
+            .create-order-cart .co-cart-remove svg { width:15px; height:15px; }
+            .create-order-cart .co-cart-saving {
+              grid-area:saving;
+              margin-top:-1px;
+              color:#34D399;
+              font-size:9px;
+              line-height:1.2;
+            }
+          }
+          @media (max-width:390px) {
+            .create-order-cart .co-cart-item {
+              grid-template-columns: max-content minmax(48px,1fr) 58px max-content 30px !important;
+              column-gap:3px;
+              row-gap:6px;
+              padding:9px;
+            }
+            .create-order-cart .co-cart-image { width:64px; height:64px; min-width:64px; }
+            .create-order-cart .co-cart-discount label { font-size:7px; }
+            .create-order-cart .co-cart-discount select { width:58px; font-size:8px; }
+            .create-order-cart .co-cart-quantity button { min-width:20px; }
+            .create-order-cart .co-cart-quantity span { min-width:18px; }
+            .create-order-cart .co-cart-remove { flex-basis:30px; width:30px; min-width:30px; }
+            .create-order-cart .co-cart-price strong { font-size:13px; }
           }
         `}</style>
 
@@ -3043,7 +3734,7 @@ hover:bg-cyan-600
         {showPrint && (
 
           <div
-            className="fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden bg-black/70 p-2 sm:p-4"
+            className="fixed inset-0 z-[100] flex flex-col items-center justify-center overflow-hidden bg-black/70 p-2 sm:p-4"
             style={{ overscrollBehavior: 'none' }}
           >
 
@@ -3104,9 +3795,9 @@ hover:bg-cyan-600
 
       <div>Hotline: +84 79 937 9179</div>
 
-      <div>Email: hello@olivelivingvn.com</div>
+      <div>Email: support@olivelivingvn.com</div>
 
-      <div>Website: oliveliving.vn</div>
+      <div>Website: Oliveliving.vn</div>
     </div>
 
   </div>
@@ -3192,98 +3883,87 @@ hover:bg-cyan-600
 
 <table
   className="mt-3 w-full border-collapse text-[11px]"
-  style={{ fontFamily: 'Arial, Helvetica, sans-serif' }}
+  style={{ fontFamily: 'Arial, Helvetica, sans-serif', tableLayout: 'fixed' }}
 >
   <thead>
-
     <tr className="border-b">
-
-      <th className="py-1 text-left">
-        SKU
-      </th>
-
-      <th className="py-1 text-left">
-        Sản phẩm
-      </th>
-
-      <th className="py-1 text-center">
-        Màu
-      </th>
-
-      <th className="py-1 text-center">
-        SL
-      </th>
-
-      <th className="py-1 text-right">
-        Đơn giá
-      </th>
-
-      <th className="py-1 text-right">
-        Thành tiền
-      </th>
-
+      <th className="py-1 text-left" style={{ width: '18%' }}>SKU</th>
+      <th className="py-1 text-left" style={{ width: '29%' }}>Sản phẩm</th>
+      <th className="py-1 text-center" style={{ width: '7%' }}>SL</th>
+      <th className="py-1 text-right" style={{ width: '18%' }}>Đơn giá</th>
+      <th className="py-1 text-right" style={{ width: '13%' }}>Giảm giá</th>
+      <th className="py-1 text-right" style={{ width: '15%' }}>Thành tiền</th>
     </tr>
-
   </thead>
-
   <tbody>
-
-    {cart.map((item) => (
-
-      
-
-      <tr
-        key={item.product.id}
-        className="border-b"
-      >
-
-        <td className="py-[3px]">
-          {item.product.sku}
-        </td>
-
-        <td className="py-[3px]">
-          {item.product.name}
-        </td>
-
-        <td className="py-1 text-center">
-          {item.product.color || '-'}
-        </td>
-
-        <td className="py-1 text-center">
-          {item.quantity}
-        </td>
-
-        <td className="py-1 text-right">
-          {item.price.toLocaleString('vi-VN')} đ
-        </td>
-
-        <td className="py-[3px] text-right font-medium">
-          {(item.price * item.quantity).toLocaleString('vi-VN')} đ
-        </td>
-
-      </tr>
-
-    ))}
-
+    {cart.map((item) => {
+      const lineDiscount = getItemDiscount(item)
+      const originalUnitPrice = Number(item.price || 0)
+      return (
+        <tr key={item.product.id} className="border-b">
+          <td className="py-[4px] pr-1 align-top">{item.product.sku}</td>
+          <td className="py-[5px] pr-2 align-top" style={{ overflowWrap: 'anywhere', lineHeight: 1.45 }}>
+            <div style={{ fontWeight: 600, color: '#111827' }}>{item.product.name}</div>
+            {item.product.color && (
+              <div
+                className="mt-1 inline-flex items-center rounded px-1.5 py-0.5"
+                style={{
+                  backgroundColor: '#F3F4F6',
+                  color: '#374151',
+                  fontSize: '9px',
+                  fontWeight: 600,
+                  lineHeight: 1.3,
+                  whiteSpace: 'normal',
+                }}
+              >
+                Màu: {item.product.color}
+              </div>
+            )}
+          </td>
+          <td className="py-[4px] text-center align-top">{item.quantity}</td>
+          <td className="py-[4px] text-right align-top whitespace-nowrap text-black">
+            <span>{originalUnitPrice.toLocaleString('vi-VN')} đ</span>
+          </td>
+          <td className="py-[4px] text-right align-top whitespace-nowrap text-black">
+            {lineDiscount > 0 ? (
+              <span>−{lineDiscount.toLocaleString('vi-VN')} đ</span>
+            ) : <span>—</span>}
+          </td>
+          <td className="py-[4px] text-right align-top font-semibold whitespace-nowrap">
+            {getItemNetTotal(item).toLocaleString('vi-VN')} đ
+          </td>
+        </tr>
+      )
+    })}
   </tbody>
-
 </table>
 
 
 
 {/* TOTAL */}
 
-<div className="invoice-payment-summary mt-3 ml-auto w-[280px] border-t border-b border-gray-300 py-2.5 text-[11px]">
+<div className="invoice-payment-summary mt-3 ml-auto w-full max-w-[280px] border-t border-b border-gray-300 py-2.5 text-[11px]">
 
   <div className="invoice-payment-row flex justify-between text-[11px] font-semibold">
     <span>Tạm tính</span>
     <span>{subtotal.toLocaleString('vi-VN')} đ</span>
   </div>
 
-  <div className="invoice-payment-row flex justify-between text-[11px] font-normal">
-    <span>Giảm giá</span>
-    <span>{discountAmount.toLocaleString('vi-VN')} đ</span>
-  </div>
+  {productDiscountTotal > 0 && (
+    <div className="invoice-payment-row flex justify-between text-[11px] font-normal">
+      <span>{productDiscountLabel}</span>
+      <span>−{productDiscountTotal.toLocaleString('vi-VN')} đ</span>
+    </div>
+  )}
+
+  {discountAmount > 0 && (
+    <div className="invoice-payment-row flex justify-between text-[11px] font-normal">
+      <span>
+        Giảm giá đơn hàng{discountType === 'percent' ? ` (${Math.min(100, Math.max(0, Number(discountValue || 0)))}%)` : ''}
+      </span>
+      <span>−{discountAmount.toLocaleString('vi-VN')} đ</span>
+    </div>
+  )}
 
  <div className="invoice-payment-row flex justify-between text-[11px] font-normal">
     <span>Phí ship</span>
@@ -3297,14 +3977,34 @@ hover:bg-cyan-600
 
   <div className="invoice-payment-total mt-2 border-t border-black pt-2">
 
-    <div className="invoice-grand-total mt-2 flex justify-between text-1xl font-bold text-green-600">
+    <div
+      className="invoice-grand-total mt-2 flex items-center justify-between gap-3 py-1 text-[13px] font-bold"
+      style={{
+        fontFamily: 'Arial, Helvetica, sans-serif',
+        color: '#000000',
+        background: 'transparent',
+        letterSpacing: 'normal',
+        fontVariantNumeric: 'normal',
+        textTransform: 'none',
+      }}
+    >
       <span>THÀNH TIỀN</span>
-      <span>{total.toLocaleString('vi-VN')} đ</span>
+      <span className="whitespace-nowrap">{total.toLocaleString('vi-VN')} đ</span>
     </div>
 
-    <div className="invoice-balance mt-2 flex justify-between text-1xl font-bold text-blue-800">
+    <div
+      className="invoice-balance mt-1 flex items-center justify-between gap-3 py-1 text-[13px] font-bold"
+      style={{
+        fontFamily: 'Arial, Helvetica, sans-serif',
+        color: '#000000',
+        background: 'transparent',
+        letterSpacing: 'normal',
+        fontVariantNumeric: 'normal',
+        textTransform: 'none',
+      }}
+    >
       <span>CÒN LẠI</span>
-      <span>
+      <span className="whitespace-nowrap">
         {Math.max(total - paidAmount, 0).toLocaleString('vi-VN')} đ
       </span>
     </div>
@@ -3504,21 +4204,18 @@ hover:bg-cyan-600
                   overflow-wrap: anywhere !important;
                 }
 
-                #invoice-print .invoice-content th:nth-child(3),
-                #invoice-print .invoice-content td:nth-child(3),
-                #invoice-print .invoice-content th:nth-child(5),
-                #invoice-print .invoice-content td:nth-child(5) {
-                  display: none !important;
-                }
-
                 #invoice-print .invoice-content th:nth-child(1),
-                #invoice-print .invoice-content td:nth-child(1) { width: 25% !important; }
+                #invoice-print .invoice-content td:nth-child(1) { width: 18% !important; }
                 #invoice-print .invoice-content th:nth-child(2),
-                #invoice-print .invoice-content td:nth-child(2) { width: 37% !important; }
+                #invoice-print .invoice-content td:nth-child(2) { width: 29% !important; }
+                #invoice-print .invoice-content th:nth-child(3),
+                #invoice-print .invoice-content td:nth-child(3) { width: 7% !important; text-align: center !important; }
                 #invoice-print .invoice-content th:nth-child(4),
-                #invoice-print .invoice-content td:nth-child(4) { width: 10% !important; text-align:center !important; }
+                #invoice-print .invoice-content td:nth-child(4) { width: 18% !important; }
+                #invoice-print .invoice-content th:nth-child(5),
+                #invoice-print .invoice-content td:nth-child(5) { width: 13% !important; }
                 #invoice-print .invoice-content th:nth-child(6),
-                #invoice-print .invoice-content td:nth-child(6) { width: 28% !important; }
+                #invoice-print .invoice-content td:nth-child(6) { width: 15% !important; }
 
                 /* PAYMENT SUMMARY — compact card, not a giant block */
                 #invoice-print .invoice-payment-summary {
@@ -3545,8 +4242,29 @@ hover:bg-cyan-600
                 #invoice-print .invoice-grand-total,
                 #invoice-print .invoice-balance {
                   margin-top: 2px !important;
+                  padding: 3px 0 !important;
+                  border: 0 !important;
+                  border-radius: 0 !important;
+                  background: transparent !important;
+                  color: #000000 !important;
+                  font-family: Arial, Helvetica, sans-serif !important;
                   font-size: 11px !important;
-                  line-height: 1.2 !important;
+                  font-style: normal !important;
+                  font-weight: 700 !important;
+                  letter-spacing: normal !important;
+                  line-height: 1.25 !important;
+                  text-shadow: none !important;
+                  box-shadow: none !important;
+                }
+
+                #invoice-print .invoice-grand-total *,
+                #invoice-print .invoice-balance * {
+                  color: #000000 !important;
+                  font-family: Arial, Helvetica, sans-serif !important;
+                  font-style: normal !important;
+                  font-weight: 700 !important;
+                  letter-spacing: normal !important;
+                  text-shadow: none !important;
                 }
 
                 /* POLICY — smaller and lighter so it doesn't dominate the bill */
@@ -3630,6 +4348,9 @@ hover:bg-cyan-600
                 #invoice-print .no-print { display: none !important; }
               }
             `}</style>
+
+
+
           </div>
         </div>
 
@@ -3646,5 +4367,3 @@ function getBaseProductName(name: string = '') {
     .replace(/\.{2,}$/g, '')
     .trim()
 }
-
-

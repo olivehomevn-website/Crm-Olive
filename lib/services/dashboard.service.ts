@@ -634,3 +634,191 @@ console.log({
     cancelled: data.filter(o => o.status === "cancelled").length,
   }
 }
+
+
+// Normalize city names for Dashboard grouping only.
+// Does not modify original customer addresses.
+function normalizeDashboardCity(value: string): string {
+  const raw = String(value ?? '')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+  if (!raw) return 'Chưa xác định'
+
+  const normalized = raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .replace(/[.,()[\]{}]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^(thanh pho|tp|tinh)\s+/i, '')
+    .trim()
+
+  const aliases: Record<string, string> = {
+    'ha noi': 'Hà Nội',
+    'ho chi minh': 'Hồ Chí Minh',
+    'da nang': 'Đà Nẵng',
+    'hai phong': 'Hải Phòng',
+    'can tho': 'Cần Thơ',
+    'ba ria vung tau': 'Bà Rịa - Vũng Tàu',
+    'thua thien hue': 'Huế',
+    'hue': 'Huế',
+    'dak lak': 'Đắk Lắk',
+    'dak nong': 'Đắk Nông',
+    'lam dong': 'Lâm Đồng',
+    'binh duong': 'Bình Dương',
+    'dong nai': 'Đồng Nai',
+    'quang ninh': 'Quảng Ninh',
+    'khanh hoa': 'Khánh Hòa',
+    'binh dinh': 'Bình Định',
+    'nghe an': 'Nghệ An',
+    'thanh hoa': 'Thanh Hóa',
+    'nam dinh': 'Nam Định',
+    'thai binh': 'Thái Bình',
+    'tien giang': 'Tiền Giang',
+    'hau giang': 'Hậu Giang',
+    'phan thiet': 'Phan Thiết',
+  }
+
+  if (aliases[normalized]) return aliases[normalized]
+
+  // Giữ nguyên dấu tiếng Việt của tên địa phương chưa có alias.
+  return raw
+    .replace(/^(Thành phố|Tỉnh)\s+/i, '')
+    .replace(/^TP\.?\s*/i, '')
+    .trim() || 'Chưa xác định'
+}
+
+export type PlatformSalesItem = {
+  platform: string
+  orders: number
+  revenue: number
+  share: number
+}
+
+export type CitySalesItem = {
+  city: string
+  orders: number
+  revenue: number
+  share: number
+}
+
+export async function getSalesBreakdown(
+  range: string,
+  customFrom?: string,
+  customTo?: string,
+): Promise<{
+  platforms: PlatformSalesItem[]
+  cities: CitySalesItem[]
+}> {
+  const supabase = await createClient()
+  const { from, to } = getDateRange(range, customFrom, customTo)
+
+  const allOrders: any[] = []
+  const pageSize = 1000
+  let offset = 0
+
+  while (true) {
+    const { data, error } = await supabase
+      .from("orders")
+      .select(`
+        id,
+        total_amount,
+        customers (
+          customer_source,
+          address
+        )
+      `)
+      .eq("status", "completed")
+      .gte("created_at", from.toISOString())
+      .lte("created_at", to.toISOString())
+      .order("created_at", { ascending: true })
+      .range(offset, offset + pageSize - 1)
+
+    if (error) {
+      console.error("[Dashboard] getSalesBreakdown:", error)
+      return { platforms: [], cities: [] }
+    }
+
+    const rows = data ?? []
+    allOrders.push(...rows)
+
+    if (rows.length < pageSize) break
+    offset += pageSize
+  }
+
+  const platformMap = new Map<string, { orders: number; revenue: number }>()
+  const cityMap = new Map<string, { orders: number; revenue: number }>()
+
+  for (const order of allOrders) {
+    const customer = Array.isArray(order.customers)
+      ? order.customers[0]
+      : order.customers
+
+    const revenue = Number(order.total_amount ?? 0)
+
+    // Nền tảng khách hàng
+    const platform = String(customer?.customer_source ?? "").trim()
+      || "Chưa xác định"
+
+    const platformItem = platformMap.get(platform) ?? {
+      orders: 0,
+      revenue: 0,
+    }
+
+    platformItem.orders += 1
+    platformItem.revenue += revenue
+    platformMap.set(platform, platformItem)
+
+    // Tỉnh/thành nằm ở phần cuối địa chỉ.
+    // Chỉ đọc dữ liệu, tuyệt đối không cập nhật địa chỉ gốc.
+    // Lay tinh/thanh tu phan cuoi dia chi
+    const address = String(customer?.address ?? "").trim()
+    const parts = address.split(",").map((part: string) => part.trim()).filter(Boolean)
+
+    const rawCity = parts.length >= 2
+      ? parts[parts.length - 1]
+      : ""
+
+    // Chuan hoa truoc khi dung lam key de gom nhom
+    const city = normalizeDashboardCity(rawCity)
+
+    const cityItem = cityMap.get(city) ?? {
+      orders: 0,
+      revenue: 0,
+    }
+
+    cityItem.orders += 1
+    cityItem.revenue += revenue
+    cityMap.set(city, cityItem)
+  }
+
+  const totalOrders = allOrders.length
+  const totalRevenue = allOrders.reduce(
+    (sum, order) => sum + Number(order.total_amount ?? 0),
+    0,
+  )
+
+  const platforms: PlatformSalesItem[] = [...platformMap.entries()]
+    .map(([platform, item]) => ({
+      platform,
+      orders: item.orders,
+      revenue: item.revenue,
+      share: totalOrders > 0 ? (item.orders / totalOrders) * 100 : 0,
+    }))
+    .sort((a, b) => b.orders - a.orders)
+
+  const cities: CitySalesItem[] = [...cityMap.entries()]
+    .map(([city, item]) => ({
+      city,
+      orders: item.orders,
+      revenue: item.revenue,
+      share: totalRevenue > 0 ? (item.revenue / totalRevenue) * 100 : 0,
+    }))
+    .sort((a, b) => b.revenue - a.revenue)
+    .slice(0, 10)
+
+  return { platforms, cities }
+}

@@ -119,9 +119,6 @@ export default function InvoicePrint({
   const customerEmail = order?.customer_email || order?.customerEmail || order?.email || customer?.email || ''
   const customerSource = order?.customer_source || order?.customerSource || customer?.customer_source || customer?.customerSource || '-'
   const customerNote = order?.customer_note || order?.customerNote || customer?.customer_note || customer?.customerNote || order?.note || ''
-  // Ghi chú tình trạng hàng được nhập tại OrderDetailSheet và lưu trong orders.stock_note.
-  // Giữ riêng với ghi chú khách hàng để cả hai nội dung đều có thể in trên hóa đơn.
-  const stockNote = order?.stock_note || order?.stockNote || ''
   const shippingProvider = order?.shipping_provider || order?.shippingProvider || order?.carrier || order?.shipping_carrier || '-'
   const rawShippingMethod =
     order?.shipping_method ||
@@ -319,26 +316,22 @@ export default function InvoicePrint({
           <div><span style={{ color: '#666' }}>{isEnglish ? 'Payment:' : 'Thanh toán:'}</span> <strong>{displayedPaymentMethod}</strong></div>
           <div><span style={{ color: '#666' }}>{isEnglish ? 'Amount paid:' : 'Đã thanh toán:'}</span> <strong>{money(paidAmount)}</strong></div>
           <div style={{ gridColumn: '1 / -1', lineHeight: 1.2 }}><span style={{ color: '#666' }}>{isEnglish ? 'Customer address:' : 'Địa chỉ khách hàng:'}</span> <strong>{customerAddress}</strong></div>
-          <div style={{ gridColumn: '1 / -1', lineHeight: 1.2, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><span style={{ color: '#666' }}>{isEnglish ? 'Customer note:' : 'Ghi chú khách hàng:'}</span> {customerNote || '-'}</div>
-          {stockNote ? (
-            <div style={{ gridColumn: '1 / -1', lineHeight: 1.2, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-              <span style={{ color: '#666' }}>{isEnglish ? 'Order note:' : 'Ghi chú đơn hàng:'}</span> {stockNote}
-            </div>
-          ) : null}
+          <div style={{ gridColumn: '1 / -1', lineHeight: 1.2 }}><span style={{ color: '#666' }}>{isEnglish ? 'Note:' : 'Note:'}</span> {customerNote || '-'}</div>
         </div>
       </div>
 
       {/* PRODUCTS */}
-      <div style={{ marginTop: isA5 ? '3mm' : '4mm' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed', fontFamily: mainFont }}>
+      <div style={{ marginTop: isA5 ? '5mm' : '6mm', marginBottom: isA5 ? '2mm' : '3mm' }}>
+        <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0, tableLayout: 'fixed', fontFamily: mainFont }}>
           <colgroup>
-            <col style={{ width: '6%' }} /><col style={{ width: '18%' }} /><col style={{ width: '29%' }} />
-            <col style={{ width: '11%' }} /><col style={{ width: '7%' }} /><col style={{ width: '14%' }} /><col style={{ width: '15%' }} />
+            <col style={{ width: '5%' }} /><col style={{ width: '14%' }} /><col style={{ width: '24%' }} />
+            <col style={{ width: '9%' }} /><col style={{ width: '6%' }} /><col style={{ width: '13%' }} />
+            <col style={{ width: '13%' }} /><col style={{ width: '16%' }} />
           </colgroup>
           <thead style={{ background: '#3D8A70', color: '#FFFFFF' }}>
             <tr>
-              {(isEnglish ? ['NO.','SKU','PRODUCT','COLOR','QTY','UNIT PRICE','AMOUNT'] : ['STT','SKU','SẢN PHẨM','MÀU','SL','ĐƠN GIÁ','THÀNH TIỀN']).map((h,i)=>(
-                <th key={h} style={{ padding: isA5 ? '4px 2px' : '6px 3px', fontFamily: mainFont, fontSize:s.table, fontWeight:700, textAlign:i===0||i===4?'center':i>=5?'right':'left', whiteSpace:'nowrap' }}>{h}</th>
+              {(isEnglish ? ['NO.','SKU','PRODUCT','COLOR','QTY','UNIT PRICE','DISCOUNT','AMOUNT'] : ['STT','SKU','SẢN PHẨM','MÀU','SL','ĐƠN GIÁ','GIẢM GIÁ','THÀNH TIỀN']).map((h,i)=>(
+                <th key={h} style={{ padding: isA5 ? '6px 3px' : '9px 5px', fontFamily: mainFont, fontSize:s.table, fontWeight:700, textAlign:i===0||i===4?'center':i>=5?'right':'left', whiteSpace:'nowrap' }}>{h}</th>
               ))}
             </tr>
           </thead>
@@ -348,18 +341,21 @@ export default function InvoicePrint({
               const name = item?.product_name || item?.productName || item?.name || item?.product?.name || (isEnglish ? 'Product' : 'Sản phẩm')
               const color = item?.color || item?.variant_color || item?.variantColor || item?.product?.color || '-'
               const qty = Number(item?.quantity || item?.qty || item?.amount || 1)
-              const unit = Number(item?.unit_price || item?.unitPrice || item?.price || item?.sale_price || item?.salePrice || item?.product?.sale_price || 0)
-              const line = Number(item?.total_price || item?.totalPrice || item?.subtotal || item?.line_total || 0) || qty * unit
+              // Đơn giá luôn là giá gốc trước giảm; sale_price là giá sau giảm.
+              const unit = Number(item?.original_unit_price ?? item?.originalUnitPrice ?? item?.unit_price ?? item?.unitPrice ?? item?.price ?? item?.sale_price ?? item?.salePrice ?? item?.product?.sale_price ?? 0)
+              const line = Number(item?.total_price ?? item?.totalPrice ?? item?.subtotal ?? item?.line_total ?? 0) || qty * Number(item?.sale_price ?? item?.salePrice ?? unit)
+              const lineDiscount = Number(item?.discount_amount ?? item?.discountAmount ?? Math.max(0, unit * qty - line))
               return <tr key={item?.id || index}>
-                <td style={{padding:'5px 2px',textAlign:'center',verticalAlign:'top',fontSize:s.table,borderBottom:'1px solid #D8D8D8'}}>{index+1}</td>
-                <td style={{padding:'5px 2px',verticalAlign:'top',fontFamily:mainFont,fontSize:s.sku,fontWeight:700,wordBreak:'break-word',borderBottom:'1px solid #D8D8D8'}}>{sku}</td>
-                <td style={{padding:'5px 2px',verticalAlign:'top',fontSize:s.table,fontWeight:600,lineHeight:1.2,wordBreak:'break-word',borderBottom:'1px solid #D8D8D8'}}>{name}</td>
-                <td style={{padding:'5px 2px',verticalAlign:'top',fontFamily:mainFont,fontSize:s.table,fontWeight:700,whiteSpace:'nowrap',wordBreak:'normal',borderBottom:'1px solid #D8D8D8'}}>{color}</td>
-                <td style={{padding:'5px 2px',textAlign:'center',verticalAlign:'top',fontFamily:mainFont,fontSize:s.table,fontWeight:700,borderBottom:'1px solid #D8D8D8'}}>{qty}</td>
-                <td style={{padding:'5px 2px',textAlign:'right',verticalAlign:'top',fontSize:s.table,whiteSpace:'nowrap',borderBottom:'1px solid #D8D8D8'}}>{moneyArial(unit)}</td>
-                <td style={{padding:'5px 2px',textAlign:'right',verticalAlign:'top',fontSize:s.table,fontWeight:600,whiteSpace:'nowrap',borderBottom:'1px solid #D8D8D8'}}>{moneyArial(line)}</td>
+                <td style={{padding: isA5 ? '7px 3px' : '10px 5px',textAlign:'center',verticalAlign:'top',fontSize:s.table,borderBottom:'1px solid #D8D8D8'}}>{index+1}</td>
+                <td style={{padding: isA5 ? '7px 3px' : '10px 5px',verticalAlign:'top',fontFamily:mainFont,fontSize:s.sku,fontWeight:700,wordBreak:'break-word',borderBottom:'1px solid #D8D8D8'}}>{sku}</td>
+                <td style={{padding: isA5 ? '7px 3px' : '10px 5px',verticalAlign:'top',fontSize:s.table,fontWeight:600,lineHeight:1.4,wordBreak:'break-word',borderBottom:'1px solid #D8D8D8'}}>{name}</td>
+                <td style={{padding: isA5 ? '7px 3px' : '10px 5px',verticalAlign:'top',fontFamily:mainFont,fontSize:s.table,fontWeight:700,whiteSpace:'nowrap',wordBreak:'normal',borderBottom:'1px solid #D8D8D8'}}>{color}</td>
+                <td style={{padding: isA5 ? '7px 3px' : '10px 5px',textAlign:'center',verticalAlign:'top',fontFamily:mainFont,fontSize:s.table,fontWeight:700,borderBottom:'1px solid #D8D8D8'}}>{qty}</td>
+                <td style={{padding: isA5 ? '7px 3px' : '10px 5px',textAlign:'right',verticalAlign:'top',fontSize:s.table,whiteSpace:'nowrap',borderBottom:'1px solid #D8D8D8'}}>{moneyArial(unit)}</td>
+                <td style={{padding: isA5 ? '7px 3px' : '10px 5px',textAlign:'right',verticalAlign:'top',fontSize:s.table,whiteSpace:'nowrap',color:'#000000',borderBottom:'1px solid #D8D8D8'}}>{lineDiscount > 0 ? moneyArial(lineDiscount) : '-'}</td>
+                <td style={{padding: isA5 ? '7px 3px' : '10px 5px',textAlign:'right',verticalAlign:'top',fontSize:s.table,fontWeight:600,whiteSpace:'nowrap',borderBottom:'1px solid #D8D8D8'}}>{moneyArial(line)}</td>
               </tr>
-            }) : <tr><td colSpan={7} style={{padding:'6px',textAlign:'center',color:'#777',borderBottom:'1px solid #ECEDE7'}}>{isEnglish ? 'No products' : 'Không có sản phẩm'}</td></tr>}
+            }) : <tr><td colSpan={8} style={{padding:'6px',textAlign:'center',color:'#777',borderBottom:'1px solid #ECEDE7'}}>{isEnglish ? 'No products' : 'Không có sản phẩm'}</td></tr>}
           </tbody>
         </table>
       </div>
@@ -367,13 +363,13 @@ export default function InvoicePrint({
       {/* TOTALS - CLEAN & BALANCED SUMMARY */}
       <div
         style={{
-          marginTop: isA5 ? '4mm' : '5mm',
+          marginTop: isA5 ? '5mm' : '7mm',
           width: isA5 ? '68%' : '48%',
           marginLeft: 'auto',
           boxSizing: 'border-box',
           padding: isA5 ? '3mm' : '4mm 5mm',
-          background: '#F1F6F3',
-          borderRadius: 0,
+          background: '#F7F9F7',
+          borderRadius: '6px',
           color: '#24291F',
         }}
       >
@@ -401,7 +397,7 @@ export default function InvoicePrint({
                 {isEnglish ? 'Discount' : 'Giảm giá'}
               </span>
               <span style={{ fontSize: isA5 ? '9px' : '10px', fontWeight: 500, textAlign: 'right', whiteSpace: 'nowrap' }}>
-                - {money(discount)}
+                {money(discount)}
               </span>
             </div>
           )}
@@ -427,7 +423,7 @@ export default function InvoicePrint({
               gap: '12px',
               minHeight: isA5 ? '17px' : '20px',
               paddingTop: isA5 ? '7px' : '9px',
-              borderTop: '1px solid #AAB8B0',
+              borderTop: '1px solid #D5DED8',
             }}
           >
             <strong style={{ fontSize: s.total, fontWeight: 700, letterSpacing: '.15px' }}>
@@ -457,7 +453,7 @@ export default function InvoicePrint({
               gap: '12px',
               minHeight: isA5 ? '19px' : '22px',
               paddingTop: isA5 ? '7px' : '9px',
-              borderTop: '1px solid #AAB8B0',
+              borderTop: '1px solid #D5DED8',
             }}
           >
             <strong style={{ fontSize: s.total, fontWeight: 900, letterSpacing: '.15px' }}>

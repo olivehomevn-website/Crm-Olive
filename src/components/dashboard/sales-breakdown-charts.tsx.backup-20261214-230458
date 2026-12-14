@@ -1,0 +1,273 @@
+"use client"
+
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid,
+} from "recharts"
+
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card"
+
+type PlatformItem = {
+  platform: string
+  orders: number
+  revenue: number
+  share: number
+}
+
+type CityItem = {
+  city: string
+  orders: number
+  revenue: number
+  share: number
+}
+
+const money = (value: number) =>
+  new Intl.NumberFormat("vi-VN", {
+    style: "currency",
+    currency: "VND",
+    maximumFractionDigits: 0,
+  }).format(value || 0)
+
+const number = (value: number) =>
+  new Intl.NumberFormat("vi-VN").format(value || 0)
+
+const tooltipStyle = {
+  borderRadius: 12,
+  border: "1px solid hsl(var(--border))",
+  background: "hsl(var(--card))",
+  fontSize: 12,
+}
+
+export function PlatformSalesChart({
+  data,
+}: {
+  data: PlatformItem[]
+}) {
+  const topPlatform = data[0]
+
+  return (
+    <Card className="h-full min-w-0 overflow-hidden rounded-2xl border shadow-sm">
+      <CardHeader className="pb-2">
+        <CardTitle>Nền tảng có nhiều đơn nhất</CardTitle>
+        <CardDescription>
+          Số đơn hoàn thành theo nguồn khách hàng
+        </CardDescription>
+      </CardHeader>
+
+      <CardContent className="pt-3">
+        {data.length === 0 ? (
+          <div className="flex h-[280px] items-center justify-center text-sm text-muted-foreground">
+            Chưa có dữ liệu nền tảng trong kỳ này
+          </div>
+        ) : (
+          <>
+            {topPlatform && (
+              <div className="mb-4 rounded-xl bg-muted/50 px-4 py-3">
+                <p className="text-xs text-muted-foreground">
+                  Nền tảng dẫn đầu
+                </p>
+                <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <span className="text-lg font-bold">
+                    {topPlatform.platform}
+                  </span>
+                  <span className="text-sm font-semibold text-cyan-600">
+                    {number(topPlatform.orders)} đơn
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {topPlatform.share.toFixed(1)}% tổng đơn
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <div className="h-[250px] min-w-0">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={data}
+                  margin={{ top: 8, right: 8, left: -18, bottom: 8 }}
+                >
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    vertical={false}
+                    stroke="hsl(var(--border))"
+                  />
+                  <XAxis
+                    dataKey="platform"
+                    tick={{ fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                    interval={0}
+                  />
+                  <YAxis
+                    allowDecimals={false}
+                    tick={{ fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    contentStyle={tooltipStyle}
+                    formatter={(value: number | undefined, name: string | undefined, item: any) => {
+                      const row = item?.payload
+                      if (name === "orders") {
+                        return [`${number(Number(value ?? 0))} đơn`, "Số đơn"]
+                      }
+                      if (name === "revenue") {
+                        return [money(Number(value ?? 0)), "Doanh thu"]
+                      }
+                      return [row?.share?.toFixed(1) + "%", "Tỷ trọng"]
+                    }}
+                  />
+                  <Bar
+                    dataKey="orders"
+                    name="orders"
+                    fill="#06b6d4"
+                    radius={[6, 6, 0, 0]}
+                    maxBarSize={48}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+
+            <div className="mt-3 space-y-2">
+              {data.map((item, index) => (
+                <div
+                  key={item.platform}
+                  className="flex min-w-0 items-center justify-between gap-3 text-xs"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="w-5 shrink-0 text-muted-foreground">
+                      {index + 1}.
+                    </span>
+                    <span className="truncate font-medium">
+                      {item.platform}
+                    </span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-3 tabular-nums">
+                    <span className="font-semibold">
+                      {number(item.orders)} đơn
+                    </span>
+                    <span className="text-muted-foreground">
+                      {item.share.toFixed(1)}%
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+export function CitySalesChart({
+  data,
+}: {
+  data: CityItem[]
+}) {
+  const topCity = data[0]
+
+  return (
+    <Card className="h-full min-w-0 overflow-hidden rounded-2xl border shadow-sm">
+      <CardHeader className="pb-2">
+        <CardTitle>Thành phố bán nhiều nhất</CardTitle>
+        <CardDescription>
+          Xếp hạng theo doanh thu đơn hoàn thành
+        </CardDescription>
+      </CardHeader>
+
+      <CardContent className="pt-3">
+        {data.length === 0 ? (
+          <div className="flex h-[280px] items-center justify-center text-sm text-muted-foreground">
+            Chưa có dữ liệu tỉnh/thành trong kỳ này
+          </div>
+        ) : (
+          <>
+            {topCity && (
+              <div className="mb-4 rounded-xl bg-muted/50 px-4 py-3">
+                <p className="text-xs text-muted-foreground">
+                  Tỉnh/thành dẫn đầu
+                </p>
+                <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <span className="text-lg font-bold">
+                    {topCity.city}
+                  </span>
+                  <span className="text-sm font-semibold text-emerald-600">
+                    {money(topCity.revenue)}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {number(topCity.orders)} đơn · {topCity.share.toFixed(1)}% doanh thu
+                </p>
+              </div>
+            )}
+
+            <div className="h-[280px] min-w-0">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={data}
+                  layout="vertical"
+                  margin={{ top: 4, right: 16, left: 8, bottom: 4 }}
+                >
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    horizontal={false}
+                    stroke="hsl(var(--border))"
+                  />
+                  <XAxis
+                    type="number"
+                    tick={{ fontSize: 10 }}
+                    axisLine={false}
+                    tickLine={false}
+                    tickFormatter={(value) =>
+                      `${Math.round(Number(value) / 1000000)}tr`
+                    }
+                  />
+                  <YAxis
+                    type="category"
+                    dataKey="city"
+                    width={105}
+                    tick={{ fontSize: 10 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    contentStyle={tooltipStyle}
+                    formatter={(value: number | undefined, name: string | undefined, item: any) => {
+                      const row = item?.payload
+                      if (name === "revenue") {
+                        return [money(Number(value ?? 0)), "Doanh thu"]
+                      }
+                      return [
+                        `${number(Number(row?.orders ?? 0))} đơn`,
+                        "Số đơn",
+                      ]
+                    }}
+                  />
+                  <Bar
+                    dataKey="revenue"
+                    name="revenue"
+                    fill="#10b981"
+                    radius={[0, 6, 6, 0]}
+                    maxBarSize={24}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
