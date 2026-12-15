@@ -180,6 +180,8 @@ const [customerAddress, setCustomerAddress] =
   const [districtOpen, setDistrictOpen] = useState(false)
   const [districtSearch, setDistrictSearch] = useState('')
   const [selectedWard, setSelectedWard] = useState('')
+  // Phân biệt rõ: đang tải / tải thành công nhưng không có phường / lỗi tải.
+  const [wardLoadStatus, setWardLoadStatus] = useState<'idle' | 'loading' | 'loaded' | 'error'>('idle')
   const [wardOpen, setWardOpen] = useState(false)
   const [wardSearch, setWardSearch] = useState('')
   const [streetAddress, setStreetAddress] = useState('')
@@ -258,31 +260,50 @@ const [shippingFee, setShippingFee] =
     if (!selectedDistrict) {
       setWards([])
       setSelectedWard('')
+      setWardLoadStatus('idle')
       return
     }
 
+    let cancelled = false
+
     const loadWards = async () => {
+      setWardLoadStatus('loading')
+
       try {
         setAddressLoading(true)
         const res = await fetch(
           `https://provinces.open-api.vn/api/v1/d/${selectedDistrict}?depth=2`
         )
         if (!res.ok) throw new Error('Không thể tải phường/xã')
+
         const data = await res.json()
-        const nextWards = data?.wards || []
+        const nextWards = Array.isArray(data?.wards) ? data.wards : []
+
+        if (cancelled) return
+
         setWards(nextWards)
         setSelectedWard((current) =>
           nextWards.some((item: any) => String(item.code) === String(current)) ? current : ''
         )
+        // 'loaded' + wards.length === 0 nghĩa là khu vực này không có phường/xã trong API.
+        setWardLoadStatus('loaded')
       } catch (error) {
+        if (cancelled) return
         console.error('LOAD WARDS ERROR', error)
+        setWards([])
+        setSelectedWard('')
+        setWardLoadStatus('error')
         toast.error('Không tải được danh sách phường/xã')
       } finally {
-        setAddressLoading(false)
+        if (!cancelled) setAddressLoading(false)
       }
     }
 
     loadWards()
+
+    return () => {
+      cancelled = true
+    }
   }, [selectedDistrict])
 
   useEffect(() => {
@@ -1082,7 +1103,21 @@ useEffect(() => {
       const missing: string[] = []
       if (!selectedProvince) missing.push('Tỉnh / Thành phố')
       if (!selectedDistrict) missing.push('Quận / Huyện')
-      if (!selectedWard) missing.push('Phường / Xã')
+
+      // Chỉ bắt buộc chọn phường/xã khi API tải thành công và có danh sách.
+      // Nếu đang tải hoặc tải lỗi thì không được coi là khu vực không có phường.
+      if (selectedDistrict && wardLoadStatus !== 'loaded') {
+        toast.error(
+          wardLoadStatus === 'error'
+            ? 'Không tải được danh sách phường/xã. Vui lòng thử lại.'
+            : 'Vui lòng chờ tải xong danh sách phường/xã.'
+        )
+        return false
+      }
+
+      if (wardLoadStatus === 'loaded' && wards.length > 0 && !selectedWard) {
+        missing.push('Phường / Xã')
+      }
 
       if (missing.length > 0) {
         toast.error(`Vui lòng chọn đầy đủ: ${missing.join(', ')}`)
@@ -3453,6 +3488,20 @@ sm:p-3
           .create-order-cart .co-cart-remove:hover { background:#E92C37; }
           .create-order-cart .co-cart-remove svg { width:23px; height:23px; }
           @media (min-width:1200px) {
+            /* Make the cart card span the full available width of the left column. */
+            .create-order-left > .create-order-cart {
+              display: block !important;
+              width: 100% !important;
+              max-width: none !important;
+              min-width: 0 !important;
+              align-self: stretch !important;
+            }
+            .create-order-left > .create-order-cart > div,
+            .create-order-left > .create-order-cart .co-cart-item {
+              width: 100% !important;
+              max-width: none !important;
+              min-width: 0 !important;
+            }
             .create-order-cart .co-cart-item { grid-template-columns:150px minmax(0,1fr) 360px; }
           }
           @media (min-width:768px) and (max-width:1199px) {
@@ -4356,6 +4405,135 @@ hover:bg-cyan-600
 
         )}
     </div>
+
+
+        {/* Desktop-only compact sizing: keep tablet/mobile layouts unchanged. */}
+        <style>{`
+          @media (min-width: 1200px) {
+            .create-order-left {
+              align-items: stretch;
+              min-height: 0;
+            }
+
+            .create-order-cart {
+              height: auto !important;
+              min-height: 0 !important;
+              align-self: start !important;
+              padding: 12px !important;
+            }
+
+            .create-order-cart .co-cart-item {
+              grid-template-columns: 88px minmax(0, 1fr) 220px !important;
+              gap: 14px !important;
+              min-height: 0 !important;
+              padding: 12px 14px !important;
+              border-radius: 15px !important;
+            }
+
+            .create-order-cart .co-cart-image {
+              width: 88px !important;
+              height: 88px !important;
+              min-width: 88px !important;
+              border-radius: 12px !important;
+            }
+
+            .create-order-cart .co-cart-info {
+              gap: 12px !important;
+              padding: 0 !important;
+            }
+
+            .create-order-cart .co-cart-name {
+              font-size: 16px !important;
+              line-height: 1.3 !important;
+            }
+
+            .create-order-cart .co-cart-sku {
+              margin-top: 4px !important;
+              font-size: 11px !important;
+            }
+
+            .create-order-cart .co-cart-discount {
+              flex-wrap: nowrap !important;
+              gap: 7px !important;
+            }
+
+            .create-order-cart .co-cart-discount label {
+              font-size: 12px !important;
+            }
+
+            .create-order-cart .co-cart-discount input,
+            .create-order-cart .co-cart-discount select {
+              height: 36px !important;
+              min-height: 36px !important;
+              border-radius: 9px !important;
+              font-size: 12px !important;
+            }
+
+            .create-order-cart .co-cart-discount input {
+              width: 88px !important;
+              padding: 0 9px !important;
+            }
+
+            .create-order-cart .co-cart-discount select {
+              width: 104px !important;
+              padding: 0 8px !important;
+            }
+
+            .create-order-cart .co-cart-actions {
+              grid-template-rows: auto auto !important;
+              align-content: space-between !important;
+              gap: 10px !important;
+              height: auto !important;
+              padding: 0 !important;
+            }
+
+            .create-order-cart .co-cart-price strong {
+              font-size: 22px !important;
+              line-height: 1.25 !important;
+            }
+
+            .create-order-cart .co-cart-original-price {
+              font-size: 11px !important;
+            }
+
+            .create-order-cart .co-cart-action-row {
+              gap: 8px !important;
+            }
+
+            .create-order-cart .co-cart-quantity {
+              height: 36px !important;
+              border-radius: 9px !important;
+            }
+
+            .create-order-cart .co-cart-quantity button {
+              width: 32px !important;
+              height: 36px !important;
+              font-size: 18px !important;
+            }
+
+            .create-order-cart .co-cart-quantity span {
+              min-width: 34px !important;
+              font-size: 13px !important;
+            }
+
+            .create-order-cart .co-cart-remove {
+              flex-basis: 36px !important;
+              width: 36px !important;
+              height: 36px !important;
+              border-radius: 9px !important;
+            }
+
+            .create-order-cart .co-cart-remove svg {
+              width: 16px !important;
+              height: 16px !important;
+            }
+
+            .create-order-cart .border-t {
+              margin-top: 10px !important;
+              padding-top: 9px !important;
+            }
+          }
+        `}</style>
 
   </PageShell>
 )
